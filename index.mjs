@@ -4,6 +4,8 @@ import {defineTool} from '@deepseek-ai/dsh-tools'
 import {readPDF} from './core.mjs'
 import {bookmarkAction} from './bookmarks.mjs'
 import {readingContext} from './context.mjs'
+// Desktop strips Origin/Fetch-Site after checking its application origin.
+// Retain Host authentication, custom request headers and explicit origin checks.
 export const name='dsh-reading'
 export const inject=['webServer','workspaceFiles','fs','tools','sessions','attachments','systemPrompt']
 export function apply(ctx) {
@@ -57,7 +59,7 @@ export function apply(ctx) {
   }}))
   ctx.effect(()=>ctx.webServer.register({kind:'exact',path:'/ka-reading',auth:'required',async handler(req,res){
     res.setHeader('Cache-Control','no-store')
-    if(req.method!=='POST'||req.headers['x-ka-reading']!=='1'||req.headers['sec-fetch-site']!=='same-origin'||!['http://','https://'].some(s=>req.headers.origin===s+req.headers.host)) return res.writeHead(403).end()
+    if(req.method!=='POST'||req.headers['x-ka-reading']!=='1'||(req.headers['sec-fetch-site']!==undefined && req.headers['sec-fetch-site']!=='same-origin')||(req.headers.origin!==undefined && !['http://','https://'].some(s=>req.headers.origin===s+req.headers.host))) return res.writeHead(403).end()
     const send=v=>res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(v))
     try {
       let body='';for await(const chunk of req){body+=chunk;if(body.length>14000000)return res.writeHead(413).end()}
