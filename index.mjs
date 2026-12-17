@@ -71,9 +71,15 @@ export function apply(ctx) {
       }
       if(data.action==='bookmark') return send(await bookmarkAction(ctx,sid,data.args,data.view??views.get(sid)??{}))
       const job=pending.get(sid)
-      if(data.action==='poll'){if(!job||job.sent)return send({});job.sent=true;return send({id:job.id,args:job.args,turn:job.turn})}
+      if(data.action==='poll')return send(!job||job.token?{}:{id:job.id,args:job.args,turn:job.turn})
+      if(data.action==='claim'){
+        const {id,token}=data
+        if(!job||job.id!==id||typeof token!=='string'||token.length>128||!token.trim())return send({claimed:false})
+        job.token??=token
+        return send({claimed:job.token===token})
+      }
       if(data.action==='ack'){
-        if(job?.id===data.id){
+        if(job?.token && job.id===data.id && job.token===data.token){
           const result=data.result
           if(!result||typeof result!=='object'||(result.images&&(!Array.isArray(result.images)||result.images.length>4))) throw Error('无效结果')
           job.finish(result)

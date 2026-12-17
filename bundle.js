@@ -26432,6 +26432,32 @@
     };
   }
 
+  // delivery.mjs
+  async function retry(call, action, data) {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await call(action, data);
+      } catch (error) {
+        if (attempt === 3) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 150 * attempt));
+      }
+    }
+  }
+  async function pollReader(call, active, execute) {
+    const job = await call("poll");
+    if (!job.id || !active()) return;
+    const token = crypto.getRandomValues(new Uint32Array(4)).join("-");
+    const claim = { id: job.id, token };
+    if (!(await retry(call, "claim", claim)).claimed) return;
+    let result;
+    try {
+      result = await execute(job);
+    } catch (error) {
+      result = { error: error.message };
+    }
+    await retry(call, "ack", { ...claim, result });
+  }
+
   // client.js
   GlobalWorkerOptions.workerSrc = "/ka-reading-worker";
   window.__ModuleLoader__.load({ id: "dsh-reading", factory(require2) {
@@ -26523,27 +26549,21 @@
           };
           async function poll() {
             try {
-              const j = await m.call("poll");
-              if (j.id) {
-                let result;
-                try {
-                  if (stopped) throw Error("\u4F1A\u8BDD\u5DF2\u5207\u6362");
-                  result = await m.run(j.args, j.turn, reveal, active);
-                  if (stopped) throw Error("\u4F1A\u8BDD\u5DF2\u5207\u6362");
-                  if (j.args.action === "close") {
-                    const tabs = ctx.sidebarRight.tabsIn(sessionId).filter((t) => t.kind === kind);
-                    for (const tab of tabs) {
-                      if (stopped) throw Error("\u4F1A\u8BDD\u5DF2\u5207\u6362");
-                      await ctx.sidebarRight.closeIn(sessionId, tab.id);
-                    }
+              await pollReader(m.call, active, async (j) => {
+                if (stopped) throw Error("\u4F1A\u8BDD\u5DF2\u5207\u6362");
+                const result = await m.run(j.args, j.turn, reveal, active);
+                if (stopped) throw Error("\u4F1A\u8BDD\u5DF2\u5207\u6362");
+                if (j.args.action === "close") {
+                  const tabs = ctx.sidebarRight.tabsIn(sessionId).filter((t) => t.kind === kind);
+                  for (const tab of tabs) {
                     if (stopped) throw Error("\u4F1A\u8BDD\u5DF2\u5207\u6362");
-                    if (ctx.sidebarRight.tabsIn(sessionId).some((t) => t.kind === kind)) throw Error("\u9605\u8BFB\u89C6\u56FE\u5C1A\u672A\u5173\u95ED\uFF0C\u8BF7\u91CD\u8BD5");
+                    await ctx.sidebarRight.closeIn(sessionId, tab.id);
                   }
-                } catch (e) {
-                  result = { error: e.message };
+                  if (stopped) throw Error("\u4F1A\u8BDD\u5DF2\u5207\u6362");
+                  if (ctx.sidebarRight.tabsIn(sessionId).some((t) => t.kind === kind)) throw Error("\u9605\u8BFB\u89C6\u56FE\u5C1A\u672A\u5173\u95ED\uFF0C\u8BF7\u91CD\u8BD5");
                 }
-                await m.call("ack", { id: j.id, result });
-              }
+                return result;
+              });
             } catch {
             } finally {
               if (!stopped) timer = setTimeout(poll, 650);

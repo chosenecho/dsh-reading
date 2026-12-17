@@ -2,6 +2,7 @@ import * as pdfjs from 'pdfjs-dist';
 import {createReaderModel} from './navigation.mjs';
 import {findPages} from './search.mjs';
 import {createReaderUI} from './ui.mjs';
+import {pollReader} from './delivery.mjs';
 pdfjs.GlobalWorkerOptions.workerSrc='/ka-reading-worker';
 window.__ModuleLoader__.load({id:'dsh-reading',factory(require){
 const {createElement:h,useEffect,useRef,useSyncExternalStore}=require('react'),models=new Map();
@@ -27,9 +28,9 @@ ctx.effect(()=>ctx.sidebarRightTabs.register({id:key,kind,title:()=> '阅读',ke
 function Entry({sessionId}){useEffect(()=>{
  const m=model(sessionId);let stopped=false,timer;const active=()=>!stopped;
  const reveal=()=>{if(!stopped)show(sessionId)};
- async function poll(){try{const j=await m.call('poll');if(j.id){let result;try{
+ async function poll(){try{await pollReader(m.call,active,async j=>{
   if(stopped)throw Error('会话已切换');
-  result=await m.run(j.args,j.turn,reveal,active);
+  const result=await m.run(j.args,j.turn,reveal,active);
   if(stopped)throw Error('会话已切换');
   if(j.args.action==='close'){
    const tabs=ctx.sidebarRight.tabsIn(sessionId).filter(t=>t.kind===kind);
@@ -37,7 +38,8 @@ function Entry({sessionId}){useEffect(()=>{
    if(stopped)throw Error('会话已切换');
    if(ctx.sidebarRight.tabsIn(sessionId).some(t=>t.kind===kind))throw Error('阅读视图尚未关闭，请重试');
   }
- }catch(e){result={error:e.message}}await m.call('ack',{id:j.id,result})}}catch{}finally{if(!stopped)timer=setTimeout(poll,650)}}
+  return result;
+ })}catch{}finally{if(!stopped)timer=setTimeout(poll,650)}}
  void m.restore(reveal,active);void poll();return()=>{stopped=true;clearTimeout(timer);m.cancelOpen()};
 },[sessionId]);return null}
 
