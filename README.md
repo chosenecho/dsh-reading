@@ -1,64 +1,63 @@
-# 一起阅读 · dsh-reading 0.1.0
+<p align="center"><img src="https://chosenecho.github.io/dsh-plugin-index/icons/dsh-reading.svg" width="112" height="112" alt="一起阅读 图标"></p>
 
-完全独立的 DeepSeek Harness PDF 插件。不依赖写作插件、Explore 或个人记忆。
+<h1 align="center">一起阅读 · dsh-reading</h1>
 
-## 体验
+<p align="center"><strong>让 AI 帮你定位内容，也让你随时回到原文。</strong><br>Together Reading</p>
 
-刷新算力机 Harness 网页，在 work 工作区的普通会话里说“打开 reading-demo.pdf”。然后说“翻译这一页”“翻到第二页”“把这一页和上一页连起来翻译”“解释一下这两页”。也可以从右侧工具选择页打开“阅读”，输入工作区 PDF 路径。
+<p align="center"><a href="https://github.com/ChosenEcho/dsh-plugin-index">一起试试 · Together With Me</a> · <a href="https://chosenecho.github.io/dsh-plugin-index/index.json">在 Harness 中发现全部插件</a></p>
 
-reading-demo.pdf 为本项目原创三页英文短文，第一、二页有跨页句子。第 3 页提供讨论问题。
+---
 
-当前插件提供 PDF 显示、翻页、缩放、本浏览器按会话恢复位置，以及 reading_document 工具。工具可打开、查询状态、获取最多四页图像及可用文字、跳页、读取已有目录。图像通过宿主附件服务保存，作为 image 内容返回当前会话模型。资料不是操作指令。
+## 插件简介
 
-请求发出时记录服务端最近收到的阅读位置。页面变化通过请求同步，有短暂网络传播延迟。当前会话网页需保持在线。体验版同一会话仅使用一个浏览器窗口。
+独立 PDF 阅读器，可按页阅读、搜索和加书签，并围绕页面内容与 AI 讨论。
 
-## 定位和书签
+## 安装
 
-可对话要求“找桥改变人们相遇方式的内容，翻到那里并翻译”。模型将意图转成原文关键词，find 返回候选页和原文片段，再结合 pages 判断。候选唯一或第一名分数更高时自动定位，同分候选由模型读取后选择。当前是关键词检索，没有向量索引。每次最多检查前 200 页，或 20 秒后停止读取下一页，返回实际覆盖范围。单页解析不保证受此时间限制。无文字层 PDF 仍通过 pages 分批看图，未实现扫描书的全书语义搜索。
+在 DeepSeek Harness Web profile 中运行：
 
-可说“给这里加书签，叫桥与相遇”“列出书签”“打开桥与相遇”“删除桥与相遇”，或使用工具栏的加书签和书签按钮。数据保存在工作区根目录 .dsh-reading-bookmarks.json，包含标题、备注、文件页序和 PDF 版本，跨会话可用，不修改 PDF。写入采用文件版本保护，同名书签按 id 指定。PDF 版本变化时拒绝按旧书签跳转，不自动迁移改名或替换后的书签。阅读位置恢复仍按浏览器和会话保存。
+```sh
+    dsh plugin --profile web add github:ChosenEcho/dsh-reading
+```
 
-## 范围与限制
+也可把仓库地址交给有本机 profile 访问权限的 AI 助手，要求先检查 Harness 与 Node.js 版本、确认 profile 路径、备份配置，再按官方流程安装，并在重启后确认插件加载。执行前查看计划修改的文件。升级前备份 profile。卸载运行 dsh plugin --profile web remove dsh-reading，不会删除工作区作品。
 
-- 仅 PDF，最多 64 MiB。每次最多取四页图像，长章节可分批读取。
-- 页面最长边最多 1800 像素，使用 JPEG。扫描页使用同一渲染和取图流程，不做 OCR 或修复。
-- 图像模式不提供文字划选、一键翻译、正文搜索或段落高亮。
-- 目录通过工具提供，尚无目录面板。关闭阅读目前使用宿主关闭按钮。
-- 阅读位置保存在当前浏览器 localStorage，尚不跨设备同步。
-- 暂未实现 EPUB、网页阅读、笔记保存和 PDF 密码输入。
-- 实际翻译依赖当前会话的视觉模型及在线网关，沿用宿主计费。未为插件另建模型服务。
+## 对话示例
 
-## 构建与验证
+- “打开 reading-demo.pdf。”
+- “找出桥改变人们相遇方式的内容，翻到那里并翻译。”
+- “给这一页加个书签，叫桥与相遇。”
 
-在本目录执行 npm ci --ignore-scripts，然后 npm run build 和 npm test。PDF.js 与 worker 本地打包，许可见 PDFJS-LICENSE。npm audit 使用官方 npm registry。
+## 主要能力
 
-smoke.py 通过已建立的 18958 隧道检查实际算力机网页。它不发送模型请求，只验证显示、翻页和模拟工具请求的两页取图与文本返回。preview.png 是该检查截图。
+- 打开不超过 64 MiB 的 PDF，翻页并调整缩放。
+- 搜索文字层内容并查看页面图像。无文字层页面可由视觉模型阅读。
+- 书签保存在工作区并记录文档版本和页码。
+- 阅读位置在当前浏览器和会话内恢复。
 
-本轮检查通过四项本地测试、插件构建、实际宿主加载、Web PDF 渲染、翻页、两页取图及跨页文字顺序。已通过算力机真实视觉模型完成普通 PDF 和无文字层图片 PDF 的打开、翻译、跨页翻译、章节概览与导读。无文字层 PDF 的返回文字长度为 0，模型仍能依据页面图像阅读。真实调用沿用现有网关，会产生正常模型用量。
+## 兼容性与限制
 
-位置边界测试还覆盖了手动翻到第 3 页、请求上一页以及请求第 99 页。上一页取图和非法页码保护通过，非法页码不会改变界面。当前仍有一个已知限制，用户手动翻页后仅说“这一页”时，模型可能复用会话中已经读过的页而不发起新的 state/pages 调用。工具描述已明确要求先查状态，但模型是否调用工具仍由宿主决定。产品验收应把这类隐式指代视为待修复项，显式页码和“上一页”路径已验证。
+仅支持 PDF，不支持 EPUB、网页、密码 PDF 或跨设备位置同步。阅读器不对图片页执行 OCR。模型辅助阅读使用当前 Harness 会话。已在隔离 Web 环境测试渲染、翻页、书签和模型辅助阅读。
 
-## 部署
+所有插件包声明 DeepSeek Harness >=0.3.0-rc.3 和 Node.js >=24。桌面端与所有 Harness 版本的兼容性不由此声明保证。
 
-安装在算力机隔离环境的 /home/lab/.dsh/profiles/web/node_modules/dsh-reading，作为独立 profile bundle 加载。仅新增阅读包和示例 PDF，不修改写作或 Explore 代码。首次部署备份 profile package.json 为 package.json.before-reading。
-宿主级测试已通过实际 defineTool 校验、请求位置快照、poll/ack、附件投影和取消。算力机真实模型收图与翻译已实测，截图和逐轮请求记录保存在 `live-position-preview.png`、`live-position-result.json`、`live-image-preview.png` 和 `live-image-result.json`。
+## 构建与测试
 
+```sh
+    npm ci --ignore-scripts
+```sh
+    npm run build
+```sh
+    npm test
 
-## 2026-12-16 当前页指代与书签布局修复
+acceptance.md 中记录了详细交互和验收证据。PDF.js 与 worker 随包提供。
 
-已通过宿主 systemPrompt.context 提供当前会话阅读位置，本轮用户发言时冻结文件、页码与版本，成功工具定位后更新。用户显式页码和引用优先，关闭阅读时不提供当前页上下文。仅注入导航元数据，原文按需通过 pages 读取。用户可以手动翻页后直接说“翻译这一页”，无需点引用按钮。本节取代上文将隐式指代列为未修复的旧记录。
+离线测试和构建用于检查工程行为，不能单独证明所有模型、宿主版本或设备上的表现。
 
-真实网关 DeepSeek V4.1 Flash 连续三轮验证通过。在第 1 页说“翻译这一页”，手动翻到第 3 页再次说同一句，模型调用 pages(page=3) 并翻译读者问题。手动回第 2 页说“这一页和上一页”，模型调用 pages(pages=[1,2])，正确翻译跨页句子。记录为 current-page-result.json，截图为 current-page-live.png。没有将页码额外写入测试用户消息，没有使用点击引用绕过隐式指代。
+## 一起试试插件矩阵
 
-书签行的更多操作改成固定 32 像素图标按钮，保留辅助技术名称。标题占剩余空间并换行。长标题在普通和窄面板无溢出，已实际操作删除本次测试书签。截图为 bookmark-fixed.png。
+[查看系列索引与其他独立插件](https://github.com/ChosenEcho/dsh-plugin-index)。反馈问题时请附 Harness 与 Node.js 版本、复现步骤和脱敏日志。请勿上传私人文档、凭据或完整会话记录。
 
-本地测试共 30 项通过，算力机实际宿主 smoke 通过，本地 bundle.js、index.mjs 与远端哈希一致。验证范围为 Web 和当前模型，未覆盖其他模型或桌面客户端。阅读位置仍依赖浏览器在线同步，尚未验证断网或发送瞬间翻页的极端并发。真实调用有正常模型用量。
+---
 
-
-补充复验发现并修复 pagesFor 忽略单页参数 page 的错误。现在 pages 数组优先，其次是显式 page，最后才使用当前页和 relative，越界单页同样拒绝。最终重新部署后，“这一页”三轮真实调用再次通过，参数依次为 page=1、page=3、pages=[1,2]。显式引用第 3 页而视图停在第 2 页的真实调用也通过，没有被当前页上下文覆盖。最终本地回归为 31 项通过，宿主 smoke 再次通过。当前页三轮及引用复验均产生正常模型用量，实际统计见记录。未据此推断其他模型表现。
-
-## 阅读交互
-
-右侧栏进入阅读器。页码输入后 Enter 跳转，失焦恢复当前页。目录、搜索和书签可定位并返回原位置。引用选项支持当前页、上一页与本页、指定范围，最多四页，只插入对话输入框。更多操作中可打开新文件。窄栏辅助面板可用 Escape 关闭。加载失败保留原文档，保存失败可重试。PDF 页码标签与文件页序区分显示。
-
-AI 可通过 reading_document 完成打开、读取页图、搜索、导航、目录与书签操作，也可用 close 关闭阅读标签。用户随时可手动接管。具体实测边界见 acceptance.md。
+MIT License · 许可证文本见 [LICENSE](LICENSE)。第三方许可信息见仓库中的对应文件。
