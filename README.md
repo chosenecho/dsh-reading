@@ -10,14 +10,14 @@
 
 ## 插件简介
 
-独立 PDF 阅读器，可按页阅读、搜索和加书签，并围绕页面内容与 AI 讨论。
+dsh-reading 是 Harness 的独立 PDF 阅读器。你可以打开工作区 PDF，按页阅读、搜索和加书签，也可以让 AI 根据页面内容进行讨论。
 
 ## 安装
 
 在 DeepSeek Harness Web profile 中运行：
 
 ```sh
-    dsh plugin --profile web add github:ChosenEcho/dsh-reading
+dsh plugin --profile web add github:ChosenEcho/dsh-reading
 ```
 
 也可把仓库地址交给有本机 profile 访问权限的 AI 助手，要求先检查 Harness 与 Node.js 版本、确认 profile 路径、备份配置，再按官方流程安装，并在重启后确认插件加载。执行前查看计划修改的文件。升级前备份 profile。卸载运行 dsh plugin --profile web remove dsh-reading，不会删除工作区作品。
@@ -44,11 +44,10 @@
 ## 构建与测试
 
 ```sh
-    npm ci --ignore-scripts
-```sh
-    npm run build
-```sh
-    npm test
+npm ci --ignore-scripts
+npm run build
+npm test
+```
 
 acceptance.md 中记录了详细交互和验收证据。PDF.js 与 worker 随包提供。
 
