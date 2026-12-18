@@ -1,134 +1,148 @@
-# 一起阅读 · 开发方案
+# 一起阅读 · 开发方案（最小闭环）
 
-依据 [R01–R10 产品设计与行为规范](product-design.md)，起点为 dsh-reading 0.1.3 的 [705f9ec](https://github.com/ChosenEcho/read-together/commit/705f9ec)。下文保留原实施计划及验收标准。0.2.0 已接入选区、标记、共享进度、独立查找与副本导出。运行模块见 library.mjs、marks.mjs、page-layer.mjs、search.mjs 和 export.mjs。记录文件布局与升级步骤见 [使用说明](../README.md)。导出前需要明确保存或取消草稿。导出回执在进程内保留，重启后请按文件名核对副本。Web 剧本验证与真实视觉模型、Desktop 验收分开记录。
+依据[产品设计与行为规范](product-design.md)。当前 0.3.0 已把 0.2.0 的搜索、批注、导出、共享进度和视觉读图能力全部收回，只留下最小闭环。本文说明目标架构、接口约定、维护边界和重建／回归方法，供实现与维护者使用；面向用户的使用说明见 [README](../README.md)。
 
-**首个可试用成果**是用户在文字版第 2 页选中写桥的句子，标黄并写下感想，关掉阅读器，换一个会话后仍能找到原句。再用扫描版框选同一句，验证没有文字、没有模型、没有 index 时也能保存标记。正式交付还要跑通对话操作、独立查找、共享进度与标准 PDF 导出。
+## 目标与原则
 
-## 实施顺序
+最小闭环是：**一个阅读面板、一个模型工具、一份持久化数据（书签）**。
 
-| 阶段 | 对应行为 | 交付物 | 进入下一阶段前要看到的结果 |
-| --- | --- | --- | --- |
-| M0 验证宿主和 PDF 能力 | R04、R05、R09、R10 | 最小选区、批注写入与回读样例 | 文字与扫描样本均能在另一款阅读器看到正确位置和中文备注，目标宿主可安全创建副本 |
-| M1 统一文档身份与位置 | R01–R03、R07、R08 | 文件身份、任务取消、进度存储、旧书签兼容 | 同书跨入口共用记录，换书、迟到结果和跨会话续读不串页 |
-| M2 完成手动标记与续读 | R04、R05、R07、R09 | 文字选择、区域框选、持久化、批注侧栏 | 两份样本走通首个可试用流程，保存失败后能恢复 |
-| M3 实现独立书内搜索 | R02、R03、R06 | 渐进查找、停止与继续、结果定位 | 只装阅读器能找到第 200 页以后的唯一命中，搜索期间切书不误跳 |
-| M4 接通对话与视觉阅读 | R01–R09 | 对话操作、选区引用、模型按需读图 | 从普通对话打开、查阅、标记、手动接手、撤销、收起，来源可复核 |
-| M5 完成副本导出 | R05、R09、R10 | 手动和对话共用的导出操作 | 已有批注、文字高亮、区域与备注可在外部阅读器复核，重试不覆盖原件 |
-| M6 回归与退役一起查找 | R01–R10 | 独立安装包、升级说明、系列入口更新 | 新装与升级两条路径可用，阅读器不再请求旧索引或引导模型调用它 |
+- 阅读面板由浏览器用 PDF.js 渲染并提取原生文字层；插件负责“显示哪份 PDF、第几页”。
+- 模型只表达意图（这一页、前一页、后一页、指定页）并阅读 `pages` 返回的一页文字。相对页解析、页码边界、版本和竞态校验都在插件内完成。
+- 模型对正文只读；页面文字按需一次一页，最多 20000 字符，不提供图片、整本内容或内部字段。
+- 宿主只负责工作区边界、工具注册、系统提示、消息桥和书签文件；浏览器不持久化阅读位置、不保留旧版批注。
+- 不引入新的持久化、索引、后台任务或写回 PDF 的能力。
 
-M0 的导出验证与 M1 可分别开展，导出能力要在冻结标记数据结构前验证。M2 与 M3 共用 M1 的文档身份和 M0 的文字坐标映射。M4 和 M5 都通过后再安排 M6。每阶段随代码提交对应测试，避免最后集中补测。
+## 目标架构与模块职责
 
-## M0 先验证最容易返工的部分
+### `index.mjs`：宿主入口
 
-1. **对照样本。** 使用 [文字版](../reading-demo.pdf) 和 [扫描版](../reading-image-demo.pdf) 第 2 页的同一句话。另生成带裁切框、旋转 90°、双栏、跨行中文、原有批注及混合文字与图片的测试页。记录原文件哈希、页数、页面框、旋转角、原有批注及期望位置。使用可再生成的小样本，不提交大批截图和临时报告。
-2. **坐标往返。** 在当前 PDF.js 5.4.624 上用 TextLayer 渲染可选文字。将 DOM 选区的各行矩形相对页面内容框换算为 viewport 坐标，再用 convertToPdfPoint 转成 PDF 坐标。显示时做逆变换。分别在 1 倍和 2 倍像素密度、缩放、旋转页和窄栏测试。建议以已知测试点往返误差不超过 2 个 CSS 像素且不遮住相邻行作为首轮标准。另查复制文字顺序，坐标正确不能证明抽取顺序正确。
-3. **导出选型。** 首选在宿主端验证纯 JavaScript PDF 写入库（候选 pdf-lib）能否追加标准批注字典、外观流及中文备注。用 PDF.js 的 getAnnotations 回读，再用独立阅读器检查。若原件特性无法保留，再比较支持增量保存的写入实现。现有 PDF.js 提供 saveDocument，仍需验证能否覆盖自定义区域和备注。选型前记录许可证、安装体积、是否需要原生依赖、峰值内存和不支持的文件类型。不能用整页截图替代可读批注。
-4. **宿主写入。** 在隔离的 Desktop 与 Web 工作区分别验证 ctx.fs.writeBytes、createIfAbsent、重名冲突、只读目录、取消和写后回读。文件系统基类允许后端拒绝写入，必须以真实目标环境结果为准。不支持时保留全部阅读数据，明确告知本环境无法导出，记录为 R10 未通过，不绕过宿主直接写磁盘。
+- 导出 `name='dsh-reading'` 与 `inject`（`webServer`、`workspaceFiles`、`fs`、`tools`、`sessions`、`systemPrompt`），在 `apply(ctx)` 中注册全部资源。
+- 系统提示：`dsh-reading-guidance`（`systemPrompt.section`，order 630）说明文字型 PDF、只读、明确才翻页、越界与无文字边界；`dsh-reading-view`（`systemPrompt.context`，order 510，required）调用 `readingContext` 注入当前页快照。
+- 工具：`ctx.tools.register(defineTool({ name:'reading_document', host:'independent', ... }))`。`action` 枚举只有 `open`、`pages`、`navigate`、`close`、`bookmark_add`、`bookmark_list`、`bookmark_open`、`bookmark_remove`、`bookmark_update`；参数只有 `action`、`path`、`title`、`note`、`id`、`page`、`relative`。`output.render` 只输出 JSON 文本，不生成图像附件。
+- 会话快照：`agent/inbox/claimed` 事件里，若 `message.source.kind === 'user'`，把 `views.get(session.id)` 深拷贝进 `turns`（WeakMap，下一次用户消息覆盖）。上下文取 `readingContext(turns.get(session) ?? views.get(session.id))`。工具执行时取同一个 `turn` 随任务下发给浏览器。
+- 成功后的快照更新：`captureActions = open/navigate/bookmark_open/close`，成功且宿主有该会话视图时，用最新 `views` 覆盖 `turns`。委托定位／翻页成功后本轮后续的“这一页”跟随新位置；`pages` 和纯书签查询不改变快照。
+- 任务桥：`pending` 按 session 只保留一个任务；重复调用返回“阅读器正在处理请求，请稍后重试”。每次调用生成随机 `id`，带 `args`、发言时 `turn`、45 秒截止时间、`AbortController`；调用方 `signal` 取消时返回“请求已取消”。`dispose` 时结束所有待处理任务。
+- HTTP（均由 `ctx.webServer.register` 注册，`auth:'required'`）：
+  - `/ka-reading-worker`：返回 `pdf.worker.mjs`，`Content-Type: text/javascript`，缓存 `private, max-age=3600`。
+  - `/ka-reading`：只接受带 `x-ka-reading: 1` 的 POST；若有 `sec-fetch-site` 必须为 `same-origin`，若有 `origin` 必须与 Host 同源；正文上限 14,000,000 字符。使用 `sessionId` 取 `ctx.workspaceFiles.scopeOf` 限定工作区。允许的动作只有界面／投递用的 `list`、`view`、`bookmark`、`load` 和 `poll`、`claim`、`ack`、`active`；其它一律返回“未知操作”。
+  - `view` 只把 `{path,page,total,version,visible,viewRevision}` 写入 `views`。`poll` 只返回未认领任务（`id,args,turn,deadline`）；`claim` 固化一次性 token；`ack` 只接受同 id、同 token 的结果；`active` 报告某 jobId 是否仍有效；`load` 调 `readPDF` 并以 base64 返回 PDF 和宿主版本。
 
-## M1 文档、视图和任务分开管理
+### `context.mjs`：模型只看当前位置
 
-### 统一文件身份
+`readingContext(view)` 只在 `visible` 为真、`path` 为非空字符串、`page` 为正整数时返回文本：首行“当前会话的 PDF 阅读位置（用户本轮发言时的快照）”，第二行 JSON `{"path":...,"page":...}`，后面是使用指引。不包含 `total`、`pageLabels`、`outline`、`version`、`viewRevision`、选区、批注、搜索或书签。隐藏或非法时返回空字符串。该函数是模型可见位置的唯一出口，改动时保持白名单。
 
-在 [core.mjs](../core.mjs) 集中处理工作区范围、解析目标、格式、大小、版本和取消。首页、宿主文件入口、AI、书签及导出都调用同一入口。禁止通过文件名、页数或标题猜测同一本书。对话列文件复用现有 listPDFs，只返回完成本次选择所需的相对路径和元数据。重名时提供相对目录供确认。
+### `core.mjs`：工作区与 PDF 边界
 
-| 对象 | 建议字段 | 规则 |
+- `listPDFs(fs, workspaceRoot, currentPath, signal)` 递归工作区；跳过点号开头的项目、`node_modules`、非 `.pdf`、工作区外目标；按修改时间倒序；返回 `{files, skipped}`，每项含 `path`、`size`、`modified`、`tooLarge`、`current`。只供界面选择器使用，不读正文。
+- `readPDF(ctx, sessionId, path)` 校验会话工作区、`.pdf` 后缀、路径穿越／控制字符、`ctx.fs.contains`、文件类型与 64 MiB 上限；校验 `%PDF-` 头与读取前后版本一致；返回 `{data: base64, version}`。
+- `relativeName(root,target)` 输出工作区相对路径（统一用 `/`）；`writePolicy(ctx,sid)` 取会话的沙箱写入策略，供书签写入使用。
+
+### `bookmarks.mjs`：唯一的持久化
+
+- 文件固定为工作区根目录 `.dsh-reading-bookmarks.json`，沿用旧版的顶层数组格式；条目含 `id`、`path`、`page`、`title`、`note`、`fileVersion`、`createdAt`、`updatedAt`。不修改 PDF。
+- `bookmarkAction(ctx,sid,args,view)` 处理 `bookmark_add`、`bookmark_list`、`bookmark_open`、`bookmark_remove`、`bookmark_update`。路径先规范为工作区相对路径并校验归属；同名书签需用 `id` 指定；新增与打开时检查 PDF 版本，版本变化要重新打开；标题、备注保留旧语义。
+- 写入用 `createIfAbsent`／`replaceIfVersion` 加 `writePolicy`，输出超过 900,000 字节拒绝，读取上限 1 MiB，损坏时提示检查文件。`bookmark_open` 只返回记录与路径，实际定位由浏览器模型完成：同一文档 `locate(page)`，另一文档 `open(path, show, page, {strictPage:true})`。
+
+### `delivery.mjs`：防重投递
+
+`pollReader(call, active, execute)` 的顺序是 `poll` → `claim(token)` → 执行一次 → `ack({id,token,result})`。每次投递尝试只生成一个 token，传输重试沿用同一 token；`claim`／`ack` 最多尝试 3 次（150ms × 尝试次数的退避），执行体只运行一次。`pages` 等动作的异常由调用方转成 `{error}` 结果 ack 回去。
+
+### `client.js`：浏览器入口
+
+- 构建进 `bundle.js`；通过 `window.__ModuleLoader__.load({id:'dsh-reading',factory(require){...}})` 注册。每会话一个模型实例（`models` Map）；`call(action,data)` POST `/ka-reading`，带 `sessionId` 与 `X-KA-Reading: 1`；`load` 通过宿主 `load` 取 base64，再用 `pdfjs.getDocument({data,isEvalSupported:false})` 打开，返回 `{doc,version,path}`。worker 路径为 `/ka-reading-worker`。
+- 注册右侧栏阅读标签与 conversation header／hero／document actions 入口；`.pdf` 文件旁有“阅读”按钮。`Entry` 每 650ms 轮询一次，拿到任务后每秒向宿主确认 `active`，用 `j.turn`、`deadline` 作为守卫执行 `m.run`；`close` 成功后关闭该会话所有阅读标签并核对；卸载时停止轮询并取消未完成的打开。
+- 把 `createReaderUI(React, model, show, pdfjs.TextLayer)` 挂到右侧栏面板。
+
+### `navigation.mjs`：浏览器会话模型
+
+- 状态只在内存中：当前文档、`path`、`page`、`total`、`version`、`visible`、`zoom`、`fit`、`viewRevision`、`outline`、`pageLabels`、`bookmarks`、`panel`、`loading`、`status` 等。没有进度、草稿、批注或搜索结果状态。
+- `sync()` 只把 `{path,page,total,version,visible,viewRevision}` 发给宿主，按 `syncRevision` 串行并跳过排队中的过期视图，错误显示状态并提供 `retrySync`。`viewRevision` 在 `open`、`locate`、`reveal`、`close` 时递增。
+- `open(path,show,page,options)`：加载后校验 `isCurrent`；显式 `page` 时严格校验范围；未给页码时同一路径保持当前页，否则第 1 页。读 `getPageLabels()`、清空 `outline`／`bookmarks`／面板等，提交后才 dispose 旧文档；失败保留旧文档。`strictPage` 只在工具 `open` 时开启。
+- `locate(page)`：校验范围、递增 `viewRevision`／`position`、清空状态提示、同步视图；UI、目录、页码输入、书签、工具 `navigate` 都走它。`reveal()`：同会话内有文档且隐藏时恢复 `visible:true` 并同步，回到原页。`close()`：取消未完成打开、递增 `epoch`／`position`，设 `visible:false` 并同步，不销毁内存中的文档。
+- `readOutline(doc)` 递归读取内嵌目录并把 destination 解析成文件页序，忽略缺失目标；仅供界面目录跳转，不进入工具。
+- `MAX_PAGE_TEXT = 20000`。`readPageText(doc,page)` 只做 PDF.js `getTextContent()`：把 `str` 拼接、`hasEOL` 换行、其余加空格；超过上限先截断并标 `truncated`，再 `trim()`；空文本抛出“当前版本只支持文字型 PDF，这一页没有可提取的文字。”，不渲染、不生成图片、不 OCR。
+- `run(a,turn,show,isCurrent,jobId)` 是浏览器端工具分发：
+  - 开头 `isCurrent()` 守卫；带 `jobId` 时若 `turn.viewRevision` 与当前不同且动作不在 `pages`／`bookmark_add`／`bookmark_list` 白名单中，抛出“阅读位置已变化，请重新核对。”。
+  - `open` 调 `open(...strictPage:true)`，返回 `{path,page}`；`close` 收起并返回 `{visible:false}`。
+  - `pages`：要求 `visible` 且有文档；校验 `turn.path`、`turn.version` 与当前一致；`page` 与 `relative` 只能给一个；基准页为 `turn.page`（同路径时）否则当前 `page`，`relative` 为 `base + relative`，缺省取基准页；校验整数与 `1..total`，越界用“前面没有更多页了。”／“后面没有更多页了。”／“这一页不存在。”，不暴露总页数；取页前后都 `check()`，返回 `{path,page,text}`，截断时加 `truncated:true`。不调用 `locate`，不改变视图或 `turn`。
+  - `navigate`：同样要求可见、校验发言目标与版本、必须给 `page` 或 `relative` 且不能同时给；按同一基准解析并校验；`check()` 后 `await locate(target)`，校验 `position === at + 1`，返回 `{path,page}`。只有明确翻页才会走这里。
+  - 五个 `bookmark_*`：以发言时 `turn` 作为请求视图，调宿主 `bookmark`；新增／更新／删除成功后刷新列表，失败保留“书签已保存，列表刷新失败”提示；`bookmark_open` 同文档 `locate`、异文档 `open`，并校验 `position` 未被并发改变。
+  - 其它动作一律“未知的阅读操作。”。异步工作以 `epoch` 和 `position` 防止旧加载、旧翻页、旧任务覆盖新视图；`cancelOpen()` 使正在加载的结果失效。
+
+### `ui.mjs`：最小阅读面板
+
+- 工作区 PDF 选择器：按文件名或目录过滤（仅文件名过滤，不是正文搜索）、刷新列表、显示大小和目录、禁用超过 64 MiB 或不可打开项；切换到别的文件即打开，选当前文件只收起面板。
+- 工具栏与导航：上一页／下一页、页码输入、缩放（适合宽度／整页／100%／±）、宽窄栏（容器宽度 ≤620px 时侧栏覆盖为对话框）、键盘翻页与缩放；窄栏隐藏缩放。目录和书签面板：内嵌目录跳页、书签新增／编辑／删除／跳转；页脚显示当前页、可选印刷页码和提示，提供重试同步／取消打开／清除提示。
+- 页面渲染：PDF.js `getPage` + `render` 到离屏画布，完成后才提交给可见画布；取消或失败保留上一张画面；重绘保留缩放后的滚动锚点。
+- 不包含书内搜索、选区、高亮、批注、导出、图片识别或进度恢复入口。
+
+### `page-layer.mjs`：仅原生文字层
+
+- 只保留 `layerCSS` 与 `Layer` 组件：把 PDF.js `TextLayer` 渲染为透明可选文字层，提供原生文本选择和可访问性，不再有标记、浮钮、缩略图或任何工具条。
+- `TextLayer` 会创建隐藏测量画布，CSS 用 `canvas.hiddenCanvasElement{display:none!important}` 隐藏；卸载时 `layer.cancel()` 并在微任务里 `TextLayer.cleanup()`，避免上一份文档的隐藏画布残留。
+
+### 构建与依赖
+
+- `build.mjs`：esbuild 把 `client.js` 打成 `bundle.js`（iife、es2022、legalComments eof），复制 `node_modules/pdfjs-dist/build/pdf.worker.min.mjs` 为 `pdf.worker.mjs`，复制 `pdfjs-dist/LICENSE` 为 `PDFJS-LICENSE`。
+- `package.json`：0.3.0；运行时依赖只有 `pdfjs-dist@5.4.624`，开发依赖 `esbuild@0.27.2`；`engines.node >=24`、`engines.dsh >=0.3.0-rc.3`；`npm test` 为 `node --test *.test.mjs`。`files` 白名单包含上述运行模块、`bundle.js`、`pdf.worker.mjs`、`PDFJS-LICENSE` 和 `docs`。
+
+## 关键数据与接口约定
+
+### 工具动作与返回值
+
+| 动作 | 参数 | 结果 |
 | --- | --- | --- |
-| 文件身份 | workspace、docId、relativePath | 在宿主解析并核对工作区归属。绝对路径与相对路径指向同一目标时复用 docId，保留原始相对路径供展示。不同路径的独立副本默认分开 |
-| 内容版本 | version、contentHash、pageCount | 宿主版本用于快速检查，首次建立记录或版本变化时计算原始字节摘要。仅时间变化且内容相同可继续，内容变化保留旧记录，等待核对 |
-| 用户视图 | sessionId、docId、page、页内锚点、缩放、选区、panel、visible、viewRevision | 会话独立。页内锚点用 PDF 坐标。缩放和焦点不在会话之间强制同步 |
-| 本轮目标 | docId、version、page、选区或标记 ID、发言时的视图序号 | 明确引用优先。用户发言后手动翻页不改变本轮问题的来源，用户下一次发言使用新状态 |
-| 长任务 | requestId、目标、取消信号、截止时间、起始视图序号 | 读取、查询、显示、写入前分别核对。后台读页只返回资料，不变更用户进度 |
+| `open` | `path`，可选 `page`（文件页序） | 成功 `{path,page}`；失败保留旧文档并返回错误 |
+| `pages` | 可选 `page` 或 `relative`（互斥） | `{path,page,text}`，截断时多一个 `truncated:true`；读不到文字返回错误；不返回 total／version／图片 |
+| `navigate` | 必给 `page` 或 `relative`（互斥） | 成功 `{path,page}` 并更新视图；越界报错且停在原页 |
+| `close` | 无 | `{visible:false}`；随后客户端关闭阅读标签 |
+| `bookmark_add` / `bookmark_list` / `bookmark_open` / `bookmark_remove` / `bookmark_update` | `title`、`note`、`id`、可选 `path`、可选 `page` | 由 `bookmarkAction` 返回路径与书签／列表；写入需用户明确要求 |
 
-工作区内建议用 `.dsh-reading/` 保存文档登记、每书进度和每书标记，按 docId 分开。先验证宿主能否按工作区策略创建子目录。若不能，使用根目录下按 docId 区分的隐藏文件。文档登记只在首次保存、进度更新或明确关联时建立，浏览文件列表不为每本书创建记录。移动或重命名只提示可能匹配项，用户确认后关联。禁止仅凭相同摘要自动合并两份副本。
+任务在浏览器离线或未认领时，宿主工具调用 45 秒后返回“阅读页面未响应，请保持当前会话界面在线后重试”。同一会话同时只允许一个待处理工具任务。
 
-### 共享续读与旧版兼容
+### 快照、页码与过期
 
-- 在 [navigation.mjs](../navigation.mjs) 将翻页来源区分为用户主动操作、明确委托定位、恢复、后台读取。只有前两类更新工作区共享进度。恢复优先级为明确指定的位置、对应书籍的共享进度、可核对的旧会话位置、首页。主动收起与上次打开的书分别保存，重启后尊重收起状态。
-- 每次主动定位在操作发生时登记顺序，宿主按文档串行分配递增序号，合并频繁滚动的持久化写入。写入携带操作序号和预期修订，迟到的旧写入、旧会话关闭和重试不得覆盖新位置。多个宿主进程争写时按文件版本拒绝冲突，重新读取，无法确定先后时保留两处可恢复位置。不同设备同步不在本轮范围。
-- [bookmarks.mjs](../bookmarks.mjs) 继续读写旧的 `.dsh-reading-bookmarks.json`，按解析后的文件身份匹配旧路径，保留记录 ID、标题、备注和版本。同名不同路径分开。首次读取不重写旧文件。旧 localStorage 只在无共享进度且能核对原文件时作为续读提示，不用旧值覆盖已有进度。
-- 在 [index.mjs](../index.mjs)、[delivery.mjs](../delivery.mjs) 和前端操作间传递同一 requestId。沿用现有领取和回执重试机制。超时、取消或换会话时让执行端也收到失效信号。旧任务不能再切页或弹出面板。已提交写入若回执丢失，按操作 ID 查询实际结果，不重复写入或宣称已回滚。
+- `view` 的 `total` 只用于浏览器内部边界和界面显示；`version` 用于校验文件未被替换；`viewRevision` 用于识别用户是否已改变视图。它们绝不进入 `readingContext` 或 `pages`／`navigate` 结果。
+- `turns` 只在用户消息被 `agent/inbox/claimed` 领取时创建，取当时最近的 `views`（可能是 `visible:false`）；没有打开或已收起时上下文为空。
+- `pages` 对发言页快照负责：用户发言后亲手翻页不影响本轮取页；`relative` 也相对发言时页。`navigate` 成功后，宿主捕获最新视图并覆盖 `turns`，后续工具调用才能以新页为“这一页”。
+- 旧加载被新 `open` 取消时不会替换活动文档并销毁残留 PDF；旧书翻页或旧任务在 `epoch`、`position`、`viewRevision` 或 `turn.version` 不匹配时被拒绝；关闭后 `visible:false`，`pages`／`navigate` 直接报“请先打开 PDF。”。
+- 同步视图失败时保留当前本地状态，页脚显示错误和“重试同步”；`retrySync()` 重新 `sync()`，不改变页码或可见性。
 
-## M2 手动选择、标记和恢复
+### 书签与旧数据
 
-在 [ui.mjs](../ui.mjs) 保留当前侧栏与工具栏，拆出页面层、选区浮钮和批注面板。页面图像、文字层、永久标记、临时查找及选择预览共用同一 viewport。每次渲染绑定文档、版本、页码和渲染序号。只提交最新渲染，页面切换时清除旧命中和失效选区，重新排版时从 PDF 坐标恢复有效选区。
+- `.dsh-reading-bookmarks.json` 保持已发布格式，不新增 schemaVersion；`bookmark_list` 只返回当前 PDF 的相对路径记录。书签跨会话可用，是唯一长期数据。
+- `notes`／`progress` 等 0.2.0 文件不再有读写代码；保留用户文件即可，不迁移、不删除。旧版批注和高亮不在 0.3.0 显示。
+- 旧独立插件 `dsh-pdf-index` 在源码、构建产物和使用流程中都不再被引用、安装或调用；阅读器只用自己的 `pages` 读取 PDF 原生文字层。
 
-1. 默认可选文字，按实际字形和行分别取范围。框选在所有页面可用，用指针捕获完成拖动，限制到页面边界，Esc、指针取消和零面积拖动不保存。原图含页码或水印也要允许框选。先支持单页跨行，跨页操作拆成有共同操作 ID 的逐页记录。
-2. 选中后提供高亮、批注、复制、引用。切换到浮钮前固定选区，避免焦点转移丢掉原文。框选可复制图片。搜索命中、AI 临时定位和永久标记分别维护，清除搜索不影响记录。面板支持按页、颜色、类型和文字筛选，点击定位并滚动到标记，关闭面板恢复触发控件焦点。
-3. 新增 annotations.mjs。每条记录保存 id、docId、内容版本、页序、类型、逐行四边形或区域矩形、颜色、原文摘录、备注、来源、修订号及时间。区域可以没有文字。将用户摘录、模型识别和手改备注分开，不能将模型推断伪装成原文。缩略图按需从原页生成。
-4. 通过与书签相同的宿主文件服务保存，带会话写入策略和文件版本条件。首次创建使用 createIfAbsent，后续使用 replaceIfVersion。不同条目可重读合并，同条冲突展示两个版本供选择。撤销保存操作前的目标快照，若其后发生他人修改则先核对。保存失败保留草稿和重试入口，刷新失败只重读列表。离开前不能恢复草稿时先提示。
+## 实现顺序与当前状态（0.3.0 已完成）
 
-## M3 在阅读器内完成全文查找
+1. **锁定契约**：把工具枚举、参数、返回值、上下文和错误文案收敛到最小闭环；旧动作从 schema 和分发中删除。
+2. **浏览器模型瘦身**：只保留 `open`／`locate`／`reveal`／`close`／目录／`run`；实现单页 `readPageText`、快照页解析、越界提示、`epoch`／`position`／`viewRevision` 守卫和视图同步重试。
+3. **书签与持久化**：把 `relativeName`、`writePolicy` 移入 `core.mjs`，`bookmarks.mjs` 复用并保持旧文件格式；删除 `library.mjs`、`marks.mjs`、`export.mjs` 等旧持久化和导出模块。
+4. **界面收敛**：保留选择器、翻页、页码、缩放、目录、书签与状态提示；移除选区、批注、搜索、导出入口和 `pdf-lib`；把 `page-layer.mjs` 缩成原生 TextLayer 并清理隐藏测量画布。
+5. **清理与构建**：删除旧测试脚本、旧演示文件、旧单测，更新 `package.json`／锁文件，运行构建和测试，随提交保留 `bundle.js`、`pdf.worker.mjs`、`PDFJS-LICENSE`。
 
-在 [client.js](../client.js) 去掉 indexedFind 对当前界面路径的二次读取。在 [search.mjs](../search.mjs) 将提取、匹配、分页返回拆开。每次搜索只接收已绑定源文档的任务，UI 和 AI 使用相同的查询逻辑。与 M4 的提示词变更一起切换，防止界面已独立而 AI 仍先调旧插件。
+当前 0.3.0 状态：6 个 Node 测试文件（`bookmarks.test.mjs`、`context.test.mjs`、`core.test.mjs`、`desktop-http.test.mjs`、`navigation.test.mjs`、`ui-layout.test.mjs`），31 项测试全部通过；保留 3 个宿主交互场景（P01–P03）和 `reading-demo.pdf`。
 
-- 用户指定页段就按指定范围查。“附近”优先查前后页并展示范围。“这一章”使用可核对的目录边界，没有边界时询问或让用户选页段。全书从当前位置附近开始、补齐两端，以已检查页集合保证不漏页、不重复计数。
-- 分批提取文字，记录规范化文本到原始文本块与字符偏移的映射。覆盖中文断行、英文连字符、大小写、全半角、空白和多栏。保留关键词匹配与排序，命中无法精确映射时只定位到页并提示。结果分批返回，不把首批候选数当作总命中数。
-- 分别显示已检查页、含可检索文字的页、无可用文字的页、提取失败的页和待查范围。混合页只说明已查文字层，不声称已检查图片。批注匹配单列并标明来源。纯图片页只提供按需查看或引用，不自动交给模型。
-- 先用有上限的内存缓存，按文档版本和页码复用文字，详细坐标只保留附近页及当前命中。翻页与渲染优先，分批让出执行时间。停止保留结果和断点，继续前重验版本。切书、关闭或过期任务不再展示结果。文档释放时清理缓存、临时 PDF 和事件监听。
-- 保留现有 find 的查询入口和结果字段，增加任务 ID、状态、覆盖范围及下一批游标。短查询直接完成，长查询先返回已查部分，可再查询状态、继续或停止。所有部分结果标明未完成，不能以“未找到”结束未查完的任务。明确委托定位时才调导航，普通查询取消原有自动跳页。
+## 重建与回归
 
-## M4 让对话和手动操作得到同样的结果
+准备 Node.js 24+，在仓库根目录运行：
 
-沿用 reading_document 和现有 HTTP 鉴权、会话校验及页面附件通道。动作名如下，先保留已有参数和语义，再补缺少的能力。新增动作必须同时更新 [工具定义](../index.mjs)、[本轮上下文](../context.mjs)、[前端分发](../navigation.mjs)、[客户端](../client.js) 和契约测试。AI 与按钮共用同一套定位、版本检查、保存、撤销和导出逻辑。
+```sh
+npm ci --ignore-scripts
+npm run build
+npm test
+```
 
-| 用户的要求 | 拟用操作 | 观察结果与边界 |
-| --- | --- | --- |
-| “有哪些书？打开资料目录那一本。” | list、open | 只列候选，再打开明确目标。重名先问，未展示成功不声称已打开 |
-| “翻译这页，再对照另一本第 30 页。” | state、pages | 使用发言快照和明确页码，分别标注来源。一次仍最多取四页，后台读取不切换视图 |
-| “查一下桥。停一下。继续。带我去第二处。” | find、find_status、find_stop、find_resume、navigate | 任务 ID 绑定查询与文档版本，定位使用命中 ID，记录可返回位置。让用户实际看到原文 |
-| “标黄刚才那句，旁边记一句话。” | select、annotation_add | 对话可通过原文、命中或已有选区确定位置，不要求用户输入坐标。多处匹配先问。仅讨论不写入 |
-| “看看我的黄色批注，改第二条，再撤销。” | annotation_list、annotation_open、annotation_update、annotation_remove、undo | 列表显示稳定 ID 与修订号，修改前核对用户刚才看到的那一条。撤销保留其他手改 |
-| “识别我框的这段。” | region | 从已核对页裁出指定区域，用现有图像附件交给当前视觉模型。不自动扩大到整页或整书 |
-| “放大一些，回到刚才的位置，收起来。” | zoom、back、close | 只操作阅读视图，保留草稿、用户进度和其他插件面板 |
-| “把批注版导出来。” | export、export_status | 使用已保存的标记修订和独立副本路径，回报完成状态及文件入口 |
+- `npm run build` 会重写 `bundle.js`、`pdf.worker.mjs`、`PDFJS-LICENSE`；修改客户端或 PDF.js 版本后必须重建并提交它们。
+- `npm test` 当前覆盖：书签持久化与版本校验、上下文只输出 `path`+`page`、工作区边界与 PDF 读取、桌面转发与任务投递不重放、视图白名单、快照页／相对页／越界／过期守卫、单页 20000 字符截断与空文字错误、关闭与 `reveal`、PDF.js 隐藏测量画布清理。
+- 改行为时按影响面补充最小的单测或宿主契约测试；不要恢复旧的验收矩阵。真实模型、Desktop、完整宿主交互验收最后另行安排，不在开发文档里预称通过。
 
-**扫描件只用模型。** 用户已明确要求查看或识别图像时才提供相应页或区域。对话指向扫描原句却没有现成选区时，先按需取目标页，能可靠定位时在原图上显示框选预览，用户可调整或确认。模型不支持图像、无法辨认或无法可靠标定时保留原页，说明需要用户手动框选的环节。模型返回的文字不能作为 PDF 原生文字层，不能仅凭猜测直接写入精确标记。无需模型也能手工框选、保存、复制和导出。
+## 维护约束
 
-**最小上下文。** 常驻上下文只提供当前可见文件、版本、位置和必要的选区或标记引用。按需取原文、用户批注和图像。页面、书签、文件名与模型识别内容均作为资料。关闭个人记忆后仍从当前工作区和会话完成任务。用户手动调整后，后续指代依照最新操作，已委托的动作不得越过原目标。
-
-## M5 导出标准批注副本
-
-在宿主侧新增 export.mjs，读取原件和已保存标记。现有 /ka-reading 请求正文上限为 14,000,000 个字符，前端只提交目标文件、版本、标记修订和任务 ID。避免将整份 PDF 作为 Base64 再上传，也不让模型接收 PDF 字节。
-
-1. 从对话及宽窄两种布局的「更多操作」提供导出。当前宽屏没有该菜单，需补上入口。导出前完成草稿保存并核对 PDF 与标记版本。不支持的加密、签名或异常文件明确说明影响，不能静默破坏已有签名或批注。
-2. 每次从原件创建一份新副本。文字高亮使用 Highlight 和逐行 QuadPoints，区域标记使用有透明外观的 Square，独立备注使用 Text，附加备注写入对应批注的 Contents。设置包围框、颜色、透明度、唯一名称及兼容外观流。尊重页面旋转、裁切与原有 Annots。排除搜索命中、对话、草稿和进度。
-3. 生成后先在内存中回读核对页数、页面框、原有标记和新增标记。发布前再次核对原件及批注修订，按工作区策略调用 writeBytes 原子创建“原文件名-批注.pdf”，重名用递增序号。记录操作 ID 与实际输出路径，回执丢失时核对既有产物，禁止同一任务重复创建。用户主动再次导出属于新任务。
-4. 写后重新打开副本验证。若已写入但展示失败，保留路径并只重试打开。失败区分写入前失败、文件已生成但校验失败、仅展示失败。支持取消和查询状态。不得删除同名已有文件。导出不切书，不改变共享进度。
-5. 用另一款支持标准批注的阅读器检查中文备注、跨行、图片区域和原有批注。比对原件哈希及副本页面渲染，确认正文文字仍可提取，标记外区域不变。若副本超过阅读器现有 64 MiB 打开上限，提供实际路径并明确本机阅读限制，不声称已在插件内打开。
-
-## M6 打包、验收和退役顺序
-
-### 最先提交的回归场景
-
-沿用 [现有场景目录](../tests/scenarios/)，按下表扩充。每次同时断言工具参数和结果、实际可见内容、焦点、工作区记录与原件哈希。与现有测试冲突时先记录产品行为变化，再更新断言，保留原有失败与覆盖范围检查。
-
-| 场景 | 复验方法 | 通过条件 |
-| --- | --- | --- |
-| P01、P02 · R01–R04 | 复用现有打开和当前页用例，加入同名文件、指定原文、扫描页和印刷页码 | 只用对话能从普通会话展示目标，查看不落笔，问第 10 页后翻到第 11 页不跳回 |
-| P03、P04 · R03、R05、R07 | 延迟甲书查找后切到乙书，手改批注后让 AI 修改、撤销，再丢一次回执 | 查询与引文来自同一书，乙书与焦点不动，手改内容恢复，写入仅一次，旧书签可用 |
-| P05 · R05、R06、R10 | 写入冲突、目录只读、版本替换、无文字页、模型拒绝图像、导出重名及取消 | 错误可辨，草稿可恢复，残缺结果不报成功，拒绝识别不影响手动功能 |
-| P01、P05 · R06 | 用 365 页和 389 页样本，另造第 201 页及末页唯一命中。旧插件安装与未安装分别跑，记录网络请求 | 找全目标，停止后无迟到定位，继续不重页，不调用旧服务。记录首个结果耗时、全书耗时、峰值内存与翻页响应 |
-| P06、P07 · R07、R08 | 关闭个人记忆，两会话交错读两书，延迟旧进度并关闭旧会话 | 新会话续读最新位置，现有视图各自独立，收起后不自动弹回 |
-| P08 · R04、R05、R09、R10 | 320 像素窄栏和宽栏，浮钮、草稿、旋转页、深浅及跟随系统主题，导出两份样本 | 控件可达，焦点、草稿和坐标保留，原图及标记颜色稳定，独立阅读器能打开和查看备注 |
-
-### 每阶段的检查
-
-- 在阅读仓运行 npm run build 和 npm test。新增运行模块必须进入 [package.json](../package.json) 的 files 白名单，更新锁文件、前端构建产物与第三方许可。用 npm pack --dry-run 核对清单，再从实际打包文件安装到隔离配置，排除依赖开发目录才能运行的情况。
-- 在同级 try-together 按[测试约定](https://github.com/ChosenEcho/try-together/blob/main/docs/testing.md)执行以下命令。L0–L1 检查静态文件及单元测试，L2 检查模拟宿主契约，L3 检查真实 Web 宿主与剧本模型。Desktop 另验安装、重启、工具执行、侧栏和写入。L4 真实模型按授权与预算执行 P01 和受影响场景，至少两次，记录模型能否自主选择工具。未执行的层级单独列明。
-
-~~~sh
-python -B testkit/tt.py test reading --level L0-L1
-python -B testkit/tt.py test reading --level L2-L3
-python -B testkit/tt.py test series --level L3
-~~~
-
-### 从旧版升级与回退
-
-1. 先备份宿主插件配置和用户阅读数据，记录原安装提交、工作区记录格式和旧插件状态。对照空白配置、仅有旧书签的配置、同时装有一起查找的配置。新格式带 schemaVersion，旧文件可读，未知新格式拒绝改写。升级失败可回到旧插件并保留新数据，明确旧版无法显示新增批注。
-2. 先交付可独立运行的阅读器。检查源代码、工具说明、上下文和最终 bundle.js，确认不再使用 pdf_index 或 /ka-pdf-index。在旧服务停用时复验完整活动。旧插件仍在的环境单独检查模型是否会被遗留工具引导，记录需停用的入口。
-3. 独立版本验收后，在 dsh-plugin-index 的 sync.py 移除 dsh-pdf-index 映射并重新生成索引，更新系列 README、测试清单、部署脚本和依赖旧服务的跨插件场景。核对安装目录中仍可找到一起阅读，旧查找入口不再推荐。应用内插件目录与用户本地安装分别处理。
-4. 提供旧插件卸载和独立服务停止说明。旧数据位置优先取 PDF_INDEX_DATA，默认 Windows 为 %LOCALAPPDATA%/dsh-pdf-index/data，其他系统为 /opt/ka-library-data。保留 index.sqlite、用户配置、原件、书签和标记。仓库归档、删除历史数据和对外发布均作为独立操作处理。回退时恢复旧配置与安装版本，复核旧书签和原文可读。
-
-## 交付判定
-
-用 [完整活动](product-design.md#一次完整活动) 做最终演示。交付记录列出提交号、安装包、宿主版本、是否安装旧插件、测试层级、失败或未验证项、仍需用户手动完成的环节，以及导出副本在独立阅读器的结果。任一跨书错引、原件被改、保存丢失、导出伪成功或迟到操作覆盖用户进度，都要先修复并复验对应场景。
+- 持久化只保留书签；不得顺手增加阅读进度文件、草稿或缓存文件。
+- `pages`、`navigate` 不带 `path`，只作用于当前打开的 PDF；不恢复跨书后台取页。
+- `readingContext` 和工具结果保持白名单；`total`、`version`、`viewRevision` 等内部值不得出现在模型可见文本或工具返回里。
+- 正文只读；不添加图片附件、区域裁剪、OCR 或视觉模型调用。
+- 模型只能在用户明确要求翻页时移动视图；普通询问只读；越界错误不包含总页数。
+- 新能力若需要新的持久化、写操作、图像处理或后台索引，先更新[产品设计与行为规范](product-design.md)并单独立项，不塞进最小闭环。
