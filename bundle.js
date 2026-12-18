@@ -316,6 +316,7 @@
     return c;
   }
   var layerCSS = `
+canvas.hiddenCanvasElement{display:none!important}
 .rd-text,.rd-overlay{position:absolute;inset:0;overflow:clip;line-height:1;transform-origin:0 0}
 .rd-text{--min-font-size:1;--text-scale-factor:calc(var(--total-scale-factor)*var(--min-font-size));--min-font-size-inv:calc(1 / var(--min-font-size));user-select:text;text-align:left;text-size-adjust:none}
 .rd-text :is(span,br){position:absolute;white-space:pre;color:transparent;cursor:text;transform-origin:0 0;font-size:calc(var(--text-scale-factor)*var(--font-height,0));transform:rotate(var(--rotate,0deg)) scaleX(var(--scale-x,1)) scale(var(--min-font-size-inv))}
@@ -391,6 +392,12 @@
           m.textSelector = null;
           document.removeEventListener("pointerup", release);
           node.removeEventListener("keyup", release);
+          queueMicrotask(() => {
+            try {
+              TextLayer2.cleanup();
+            } catch {
+            }
+          });
         };
       }, [frame, s.focusId]);
       useEffect(() => {
