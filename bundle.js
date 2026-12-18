@@ -203,6 +203,69 @@
     return snapshot();
   }
 
+  // quote.mjs
+  var EXCERPT_LIMIT = 80;
+  var oneLine = (value) => String(value ?? "").replace(/\s+/gu, " ").trim();
+  function fileName(path) {
+    const value = String(path ?? "");
+    return value.split(/[\\/]/u).pop() || value;
+  }
+  function excerpt(text, limit = EXCERPT_LIMIT) {
+    const chars = Array.from(oneLine(text));
+    if (chars.length <= limit) return chars.join("");
+    return chars.slice(0, Math.max(1, limit)).join("").trimEnd() + "\u2026";
+  }
+  function pageRange(pages) {
+    const sorted2 = [...new Set(pages)].sort((a, b) => a - b);
+    const parts = [];
+    for (let i = 0; i < sorted2.length; i++) {
+      const start = sorted2[i];
+      let end = start;
+      while (i + 1 < sorted2.length && sorted2[i + 1] === end + 1) end = sorted2[++i];
+      parts.push(end > start ? start + "\u2013" + end : String(start));
+    }
+    return parts.join("\u3001");
+  }
+  function selectionQuote({ path, version: version2, selection }) {
+    const page = selection.page;
+    const title = String(path ?? "");
+    const name = fileName(title);
+    if (selection.kind === "area") {
+      const body = "\u7B2C " + page + " \u9875\u7684\u6846\u9009\u533A\u57DF";
+      return {
+        text: [
+          body,
+          "\u2014\u2014 " + name,
+          JSON.stringify({ path, version: version2, ...selection }),
+          "\u8BF7\u7528 reading_document region \u6309\u6B64\u533A\u57DF\u53D6\u56FE\u3002"
+        ].join("\n"),
+        summary: { label: "", title, detail: "\u7B2C " + page + " \u9875 \xB7 \u533A\u57DF\u9009\u533A", body }
+      };
+    }
+    const shown = excerpt(selection.text) || "\u7B2C " + page + " \u9875\u7684\u6587\u5B57\u9009\u533A";
+    return {
+      text: [
+        shown,
+        "\u2014\u2014 \u7B2C " + page + " \u9875 \xB7 " + name,
+        JSON.stringify({ path, version: version2, ...selection })
+      ].join("\n"),
+      summary: { label: "", title, detail: "\u7B2C " + page + " \u9875 \xB7 \u6587\u5B57\u9009\u533A", body: shown }
+    };
+  }
+  function pagesQuote({ path, version: version2, pages }) {
+    const title = String(path ?? "");
+    const range = pageRange(pages);
+    const body = "\u300A" + fileName(title) + "\u300B\u7B2C " + range + " \u9875";
+    return {
+      text: [
+        body,
+        JSON.stringify({ path, version: version2, pages }),
+        "\u8BF7\u4EE5\u8FD9\u4E9B\u6587\u4EF6\u9875\u5E8F\u4E3A\u51C6\uFF0C\u4F7F\u7528 reading_document pages \u83B7\u53D6\u539F\u6587\u540E\u56DE\u7B54\u3002"
+      ].join("\n"),
+      summary: { label: "", title, detail: "\u7B2C " + range + " \u9875 \xB7 \u6574\u9875\u5F15\u7528", body }
+    };
+  }
+
   // page-layer.mjs
   var sorted = ([a, b, c, d]) => [Math.min(a, c), Math.min(b, d), Math.max(a, c), Math.max(b, d)];
   var bounds = (v, r) => sorted(v.convertToViewportRectangle(r));
@@ -374,8 +437,8 @@
           m.set({ status: "\u5DF2\u590D\u5236" });
         });
         const quote = () => work(() => {
-          const body = "\u9605\u8BFB\u5F15\u7528 " + JSON.stringify({ path: s.path, version: s.version, ...sel }) + (sel.kind === "area" ? " \u8BF7\u7528 reading_document region \u6309\u6B64\u533A\u57DF\u53D6\u56FE\u3002" : "");
-          if (!inputActions?.insertQuote?.(body, { body, label: "\u7B2C " + s.page + " \u9875\u9009\u533A", title: s.path })) throw Error("\u8BF7\u5207\u6362\u5230\u666E\u901A\u5BF9\u8BDD\u6A21\u5F0F\u518D\u5F15\u7528\u3002");
+          const { text: text2, summary } = selectionQuote({ path: s.path, version: s.version, selection: sel });
+          if (!inputActions?.insertQuote?.(text2, summary)) throw Error("\u8BF7\u5207\u6362\u5230\u666E\u901A\u5BF9\u8BDD\u6A21\u5F0F\u518D\u5F15\u7528\u3002");
         });
         floating = h(
           "div",
@@ -26765,7 +26828,7 @@
     }
     return function Reader({ sessionId, inputActions }) {
       const m = model(sessionId), s = useSyncExternalStore(m.subscribe, m.snapshot), root = useRef(), box = useRef(), canvas = useRef(), trigger = useRef(), jump = useRef(), aside = useRef(), menuButton = useRef(), menuBox = useRef(), menuTrigger = useRef(), painted = useRef();
-      const [frame, setFrame] = useState(null), [scope, setScope] = useState("all"), [pageRange, setPageRange] = useState(["1", "1"]), [size, setSize] = useState([0, 0]), [narrow, setNarrow] = useState(false), [query, setQuery] = useState(""), [title, setTitle] = useState(""), [note, setNote] = useState(""), [editing, setEditing] = useState(null), [undo, setUndo] = useState(null), [error, setError] = useState(""), [busy, setBusy] = useState(false), [menu, setMenu] = useState(null), [range, setRange] = useState(["1", "1"]), [percent, setPercent] = useState(null), [renderError, setRenderError] = useState(""), [revision, setRevision] = useState(0), [rendering, setRendering] = useState(false);
+      const [frame, setFrame] = useState(null), [scope, setScope] = useState("all"), [pageRange2, setPageRange] = useState(["1", "1"]), [size, setSize] = useState([0, 0]), [narrow, setNarrow] = useState(false), [query, setQuery] = useState(""), [title, setTitle] = useState(""), [note, setNote] = useState(""), [editing, setEditing] = useState(null), [undo, setUndo] = useState(null), [error, setError] = useState(""), [busy, setBusy] = useState(false), [menu, setMenu] = useState(null), [range, setRange] = useState(["1", "1"]), [percent, setPercent] = useState(null), [renderError, setRenderError] = useState(""), [revision, setRevision] = useState(0), [rendering, setRendering] = useState(false);
       const work = async (fn) => {
         setError("");
         setBusy(true);
@@ -26932,8 +26995,8 @@
           setError("\u8BF7\u8F93\u5165\u6709\u6548\u6587\u4EF6\u9875\u5E8F\uFF0C\u6BCF\u6B21\u6700\u591A\u5F15\u7528 4 \u9875\u3002");
           return;
         }
-        const text = "\u9605\u8BFB\u5F15\u7528 " + JSON.stringify({ path: snap.path, version: snap.version, pages }) + "\u3002\u8BF7\u4EE5\u8FD9\u4E9B\u6587\u4EF6\u9875\u5E8F\u4E3A\u51C6\uFF0C\u4F7F\u7528 reading_document pages \u83B7\u53D6\u539F\u6587\u540E\u56DE\u7B54\u3002";
-        if (inputActions?.insertQuote?.(text, { label: "\u7B2C " + pages.join("\u2013") + " \u9875", title: snap.path + " \xB7 \u7B2C " + pages.join("\u2013") + " \u9875", body: text })) {
+        const { text, summary } = pagesQuote({ path: snap.path, version: snap.version, pages });
+        if (inputActions?.insertQuote?.(text, summary)) {
           dismissMenu();
         } else setError("\u8BF7\u5207\u6362\u5230\u666E\u901A\u5BF9\u8BDD\u6A21\u5F0F\u518D\u5F15\u7528\u9875\u9762\u3002");
       };
@@ -26971,10 +27034,10 @@
           "form",
           { onSubmit: (e) => {
             e.preventDefault();
-            void work(() => m.run({ action: "find", query, scope, start: Number(pageRange[0]), end: Number(pageRange[1]) }, m.snapshot()));
+            void work(() => m.run({ action: "find", query, scope, start: Number(pageRange2[0]), end: Number(pageRange2[1]) }, m.snapshot()));
           } },
           h("select", { "aria-label": "\u67E5\u627E\u8303\u56F4", value: scope, onChange: (e) => setScope(e.target.value) }, Object.entries({ all: "\u5168\u4E66", near: "\u9644\u8FD1\u5404\u4E94\u9875", chapter: "\u5F53\u524D\u7AE0\u8282", range: "\u6307\u5B9A\u9875\u6BB5" }).map(([k, v]) => h("option", { key: k, value: k }, v))),
-          scope === "range" && h("div", { className: "rd-row" }, pageRange.map((value, i) => h("input", { key: i, value, type: "number", min: 1, max: s.total, "aria-label": i ? "\u672B\u9875" : "\u8D77\u9875", onChange: (e) => setPageRange(pageRange.map((x, j) => j === i ? e.target.value : x)) }))),
+          scope === "range" && h("div", { className: "rd-row" }, pageRange2.map((value, i) => h("input", { key: i, value, type: "number", min: 1, max: s.total, "aria-label": i ? "\u672B\u9875" : "\u8D77\u9875", onChange: (e) => setPageRange(pageRange2.map((x, j) => j === i ? e.target.value : x)) }))),
           h("label", null, "\u539F\u6587\u5173\u952E\u8BCD", h("input", { "aria-label": "\u641C\u7D22\u5173\u952E\u8BCD", value: query, onChange: (e) => setQuery(e.target.value), placeholder: "\u4F8B\u5982 bridge memory", maxLength: 500, required: true })),
           h("button", { type: "submit", className: "rd-primary", disabled: busy || !!s.searching }, s.searching ? "\u6B63\u5728\u67E5\u627E\u2026" : "\u67E5\u627E")
         ),

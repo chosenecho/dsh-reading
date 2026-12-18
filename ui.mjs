@@ -1,4 +1,5 @@
 import {makePanels,layerCSS} from './page-layer.mjs'
+import {pagesQuote} from './quote.mjs'
 export function createReaderUI(React,model,show,TextLayer){
  const {Layer,Marks}=makePanels(React,TextLayer)
  const {createElement:h,useEffect,useRef,useState,useSyncExternalStore}=React
@@ -127,7 +128,7 @@ export function createReaderUI(React,model,show,TextLayer){
    }catch(e){if(!cancel&&e.name!=='RenderingCancelledException'){setRenderError(e.message||String(e));setRendering(false)}}}
    void render();return()=>{cancel=true;task?.cancel()}
   },[s.path,s.version,s.page,s.zoom,s.fit,m.doc(),size[0],size[1],narrow,revision])
-  const quote=pages=>{const snap=m.snapshot();if(!pages.length||pages.length>4||pages.some(p=>!Number.isInteger(p)||p<1||p>snap.total)){setError('请输入有效文件页序，每次最多引用 4 页。');return}const text='阅读引用 '+JSON.stringify({path:snap.path,version:snap.version,pages})+'。请以这些文件页序为准，使用 reading_document pages 获取原文后回答。';if(inputActions?.insertQuote?.(text,{label:'第 '+pages.join('–')+' 页',title:snap.path+' · 第 '+pages.join('–')+' 页',body:text})){dismissMenu()}else setError('请切换到普通对话模式再引用页面。')}
+  const quote=pages=>{const snap=m.snapshot();if(!pages.length||pages.length>4||pages.some(p=>!Number.isInteger(p)||p<1||p>snap.total)){setError('请输入有效文件页序，每次最多引用 4 页。');return}const {text,summary}=pagesQuote({path:snap.path,version:snap.version,pages});if(inputActions?.insertQuote?.(text,summary)){dismissMenu()}else setError('请切换到普通对话模式再引用页面。')}
   const submitJump=e=>{e.preventDefault();const n=Number(jump.current.value.trim());if(!Number.isInteger(n)||n<1||n>s.total){setError('请输入 1–'+s.total+' 之间的文件页序');jump.current.setAttribute('aria-invalid','true');return}jump.current.removeAttribute('aria-invalid');void work(()=>locate(n,{source:'page-input'}))}
   const zoomControls=()=>h('div',{className:'rd-group',role:'group','aria-label':'缩放'},h('select',{'aria-label':'页面缩放',value:s.fit||'width',disabled:!s.total,onChange:e=>m.set({fit:e.target.value,zoom:1})},h('option',{value:'width'},'适合宽度'),h('option',{value:'page'},'整页'),h('option',{value:'actual'},'100%')),button('缩小',()=>m.set({zoom:Math.max(.5,(s.zoom||1)-.25)}),null,!s.total),h('small',{'aria-label':'实际缩放比例'},percent===null?'—':percent+'%'),button('放大',()=>m.set({zoom:Math.min(3,(s.zoom||1)+.25)}),null,!s.total))
   const outline=(items,depth=0)=>h('ul',null,(items||[]).map((x,i)=>h('li',{key:i},h('div',{className:'rd-row'},button(x.title||'未命名章节',()=>work(()=>locate(x.page,{source:'outline'})),null,!Number.isInteger(x.page),{className:'rd-item','aria-current':x.page===s.page?'page':undefined}),Number.isInteger(x.page)&&h('small',null,x.page)),x.items?.length&&depth<30?h('details',{open:true},h('summary',null,'子章节'),outline(x.items,depth+1)):null)))
