@@ -271,11 +271,65 @@
   var bounds = (v, r) => sorted(v.convertToViewportRectangle(r));
   var style = ([x, y, u, w]) => ({ left: x, top: y, width: u - x, height: w - y });
   var pdfBox = (v, [x, y, u, w]) => sorted([...v.convertToPdfPoint(x, y), ...v.convertToPdfPoint(u, w)]);
+  function mergeRects(rects, vertical = false) {
+    const bands = [];
+    const ordered = rects.map((r) => [r[0], r[1], r[2], r[3]]).sort((a, b) => vertical ? a[1] - b[1] || a[0] - b[0] : a[0] - b[0] || a[1] - b[1]);
+    for (const r of ordered) {
+      let best = null, score = 0;
+      for (const band of bands) {
+        const thickness = vertical ? Math.min(r[2] - r[0], band[2] - band[0]) : Math.min(r[3] - r[1], band[3] - band[1]);
+        const overlap = vertical ? Math.min(r[2], band[2]) - Math.max(r[0], band[0]) : Math.min(r[3], band[3]) - Math.max(r[1], band[1]);
+        const gap = vertical ? r[1] - band[3] : r[0] - band[2];
+        if (overlap >= thickness * 0.55 && gap <= Math.max(2, thickness * 0.38) && overlap / thickness > score) {
+          best = band;
+          score = overlap / thickness;
+        }
+      }
+      if (!best) {
+        bands.push(r);
+        continue;
+      }
+      best[0] = Math.min(best[0], r[0]);
+      best[1] = Math.min(best[1], r[1]);
+      best[2] = Math.max(best[2], r[2]);
+      best[3] = Math.max(best[3], r[3]);
+    }
+    return bands;
+  }
+  function trimRange(range, node) {
+    const trimmed = range.cloneRange(), parts = [], walk = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      if (!n.data || !trimmed.intersectsNode(n)) continue;
+      let a = n === trimmed.startContainer ? trimmed.startOffset : 0, b = n === trimmed.endContainer ? trimmed.endOffset : n.data.length;
+      if (a < b) parts.push({ n, a, b });
+    }
+    let first = 0, last = parts.length - 1;
+    for (; first <= last; first++) {
+      const p = parts[first], text = p.n.data.slice(p.a, p.b), at = text.search(/\S/);
+      if (at >= 0) {
+        p.a += at;
+        break;
+      }
+    }
+    if (first > last) return null;
+    for (; last >= first; last--) {
+      const p = parts[last], text = p.n.data.slice(p.a, p.b), at = text.trimEnd().length;
+      if (at > 0) {
+        p.b = p.a + at;
+        break;
+      }
+    }
+    trimmed.setStart(parts[first].n, parts[first].a);
+    trimmed.setEnd(parts[last].n, parts[last].b);
+    return trimmed;
+  }
   function rangeData(range, node, viewport, page) {
     const origin = node.getBoundingClientRect();
-    const rects = Array.from(range.getClientRects()).filter((r) => r.width > 0.2 && r.height > 0.2).map((r) => pdfBox(viewport, [r.left - origin.left, r.top - origin.top, r.right - origin.left, r.bottom - origin.top]));
-    const text = range.toString().trim();
-    if (!text || !rects.length) throw Error("\u65E0\u6CD5\u53EF\u9760\u5B9A\u4F4D\u539F\u53E5\uFF0C\u8BF7\u6539\u7528\u6846\u9009\u3002");
+    const trimmed = trimRange(range, node), text = trimmed?.toString().trim();
+    if (!trimmed || !text) throw Error("\u65E0\u6CD5\u53EF\u9760\u5B9A\u4F4D\u539F\u53E5\uFF0C\u8BF7\u6539\u7528\u6846\u9009\u3002");
+    const boxes = Array.from(trimmed.getClientRects()).filter((r) => r.width > 0.2 && r.height > 0.2).map((r) => [r.left - origin.left, r.top - origin.top, r.right - origin.left, r.bottom - origin.top]);
+    const rects = mergeRects(boxes, viewport.rotation % 180 !== 0).map((r) => pdfBox(viewport, r));
+    if (!rects.length) throw Error("\u65E0\u6CD5\u53EF\u9760\u5B9A\u4F4D\u539F\u53E5\uFF0C\u8BF7\u6539\u7528\u6846\u9009\u3002");
     return { kind: "text", text, rects, page };
   }
   function locateText(node, viewport, page, query, occurrence) {
@@ -320,10 +374,10 @@ canvas.hiddenCanvasElement{display:none!important}
 .rd-text,.rd-overlay{position:absolute;inset:0;overflow:clip;line-height:1;transform-origin:0 0}
 .rd-text{--min-font-size:1;--text-scale-factor:calc(var(--total-scale-factor)*var(--min-font-size));--min-font-size-inv:calc(1 / var(--min-font-size));user-select:text;text-align:left;text-size-adjust:none}
 .rd-text :is(span,br){position:absolute;white-space:pre;color:transparent;cursor:text;transform-origin:0 0;font-size:calc(var(--text-scale-factor)*var(--font-height,0));transform:rotate(var(--rotate,0deg)) scaleX(var(--scale-x,1)) scale(var(--min-font-size-inv))}
-.rd-text ::selection{background:#569cff66;color:transparent}
+.rd-text ::selection{background:#3b82f64d;color:transparent}
 .rd-text[data-main-rotation='90']{transform:rotate(90deg) translateY(-100%)}.rd-text[data-main-rotation='180']{transform:rotate(180deg) translate(-100%,-100%)}.rd-text[data-main-rotation='270']{transform:rotate(270deg) translateX(-100%)}
 .rd-overlay,.rd-hit{pointer-events:none}.rd-overlay.rd-boxing{touch-action:none;pointer-events:auto;cursor:crosshair;user-select:none}
-.rd-overlay i{position:absolute;display:block;opacity:.38;mix-blend-mode:multiply}.rd-overlay i.rd-selected{outline:2px dashed #1268de;opacity:.65;background:#aaccff66}
+.rd-overlay i{position:absolute;display:block;opacity:.38;mix-blend-mode:multiply}.rd-overlay i.rd-selection{opacity:1;border-radius:3px;background:#3b82f64d}.rd-overlay i.rd-active{opacity:.72;border-radius:3px;outline:2px solid #1268de;outline-offset:1px}.rd-overlay i.rd-preview{opacity:1;mix-blend-mode:normal;border-radius:3px;background:#3b82f61f;outline:2px solid #1268de;outline-offset:-1px}
 .rd .rd-pin{position:absolute;pointer-events:auto;min-width:18px;min-height:18px;height:18px;padding:0 2px;color:#171718!important;background:#fff4ac!important;border:1px solid #765a17!important;font-size:12px!important}
 .rd .rd-float{position:absolute;z-index:2;display:flex;align-items:center;gap:2px;flex-wrap:wrap;padding:5px;max-width:100%;border:1px solid var(--line);background:var(--bg);box-shadow:var(--shadow);border-radius:12px}
 .rd .rd-swatch{padding:3px;min-width:26px;min-height:28px}.rd-swatch i{width:16px;height:16px;border-radius:50%;border:1px solid #8885}.rd-swatch[aria-pressed=true] i{outline:1px solid currentColor;outline-offset:2px}
@@ -410,6 +464,15 @@ canvas.hiddenCanvasElement{display:none!important}
           }
         }
       }, [s.activeMark, s.selection, frame]);
+      useEffect(() => {
+        if (!s.selection || s.draft || s.boxMode) return;
+        const dismiss = (e) => {
+          if (e.button !== 0 || !e.target?.closest || e.target.closest(".rd-float,.rd-pin")) return;
+          void choose(null);
+        };
+        document.addEventListener("pointerdown", dismiss, true);
+        return () => document.removeEventListener("pointerdown", dismiss, true);
+      }, [s.selection, s.draft, s.boxMode]);
       const point = (e) => {
         const b = root.current.getBoundingClientRect();
         return [Math.min(v.width, Math.max(0, e.clientX - b.left)), Math.min(v.height, Math.max(0, e.clientY - b.top))];
@@ -464,10 +527,10 @@ canvas.hiddenCanvasElement{display:none!important}
         area,
         s.marks.filter((x) => x.page === s.page).map((mark) => {
           const [x, y] = bounds(v, mark.rects[0]);
-          return h(React.Fragment, { key: mark.id }, mark.rects.map((r, i) => h("i", { key: i, className: s.activeMark?.id === mark.id ? "rd-selected" : "", style: { ...style(bounds(v, r)), background: colors[mark.color][1] } })), !s.draft && !s.boxMode && btn("\u270E", () => m.set({ panel: "marks", activeMark: mark, draft: mark }), { className: "rd-pin", title: mark.note || "\u7F16\u8F91\u9AD8\u4EAE", "aria-label": "\u7F16\u8F91\u6807\u8BB0 " + (mark.note || mark.text).slice(0, 30), style: { left: Math.max(0, x - 20), top: Math.max(0, y - 3) } }));
+          return h(React.Fragment, { key: mark.id }, mark.rects.map((r, i) => h("i", { key: i, className: s.activeMark?.id === mark.id ? "rd-active" : "", style: { ...style(bounds(v, r)), background: colors[mark.color][1] } })), !s.draft && !s.boxMode && btn("\u270E", () => m.set({ panel: "marks", activeMark: mark, draft: mark }), { className: "rd-pin", title: mark.note || "\u7F16\u8F91\u9AD8\u4EAE", "aria-label": "\u7F16\u8F91\u6807\u8BB0 " + (mark.note || mark.text).slice(0, 30), style: { left: Math.max(0, x - 20), top: Math.max(0, y - 3) } }));
         }),
-        sel?.rects.map((r, i) => h("i", { key: i, className: "rd-selected", style: style(bounds(v, r)) })),
-        preview && h("i", { className: "rd-selected", style: style(preview) })
+        sel?.rects.map((r, i) => h("i", { key: i, className: "rd-selection", style: style(bounds(v, r)) })),
+        preview && h("i", { className: "rd-preview", style: style(preview) })
       ), floating);
     }
     function Thumb({ doc, item }) {
