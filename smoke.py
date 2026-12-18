@@ -29,7 +29,7 @@ with sync_playwright() as p:
  assert len(result['images'])==2 and all(len(x['data'])>5000 for x in result['images'])
  assert 'Before the bridge' in result['texts'][0]['text']
  assert 'every journey began' in result['texts'][1]['text']
- page.screenshot(path='plugins/dsh-reading/preview.png')
+ page.screenshot(path='preview.png')
  assert not errors,errors
  print(json.dumps({'render':True,'nextPage':True,'twoPageImages':[len(x['data']) for x in result['images']],'crossPageText':True,'javascriptErrors':errors}))
  b.close()

@@ -2,7 +2,7 @@ import subprocess, time, json, re
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
-base = Path('plugins/dsh-reading')
+base = Path(__file__).resolve().parent
 log = subprocess.check_output(['ssh','pc-gpu','wsl.exe','-u','root','--','tail','-c','50000','/var/log/ka-dsh-web.log']).decode()
 token = log.split('token=')[-1].split()[0]
 result = {'errors': [], 'calls': [], 'acks': []}

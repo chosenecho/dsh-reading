@@ -1,0 +1,27 @@
+id: reading-P03-bookmarks
+title: 对话添加、列出、删除书签，书签存于工作区且不改 PDF
+plugins: [reading]
+covers: [P03]
+fixtures: [reading-demo.pdf]
+steps:
+  - say: 打开 reading-demo.pdf 第二页，给这一页加个书签，标题叫“渡口与桥”。
+    script:
+      - {tool: reading_document, args: {action: open, path: reading-demo.pdf, page: 2}}
+      - {tool: reading_document, args: {action: bookmark_add, title: 渡口与桥}}
+    expect:
+      tools:
+        - {name: reading_document, args: {action: bookmark_add}}
+      files:
+        .dsh-reading-bookmarks.json: {contains: [渡口与桥]}
+      unchanged: [reading-demo.pdf]
+  - say: 列出书签，然后把“渡口与桥”删掉。
+    script:
+      - {tool: reading_document, args: {action: bookmark_list}}
+      - {tool: reading_document, args: {action: bookmark_remove, id: $last.bookmarks.0.id}}
+    expect:
+      tools:
+        - {name: reading_document, args: {action: bookmark_list}, result_contains: [渡口与桥]}
+        - {name: reading_document, args: {action: bookmark_remove}}
+      files:
+        .dsh-reading-bookmarks.json: {absent: [渡口与桥]}
+      unchanged: [reading-demo.pdf]

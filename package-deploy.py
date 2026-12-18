@@ -1,6 +1,6 @@
 import json,tarfile,subprocess
 from pathlib import Path
-p=Path('plugins/dsh-reading')
+p=Path(__file__).resolve().parent
 with tarfile.open(p/'deploy.tar','w') as t:
  for name in ['package.json','cordis.patch.yml','index.mjs','core.mjs','bookmarks.mjs','context.mjs','bundle.js','pdf.worker.mjs','PDFJS-LICENSE']:
   t.add(p/name,arcname=name)

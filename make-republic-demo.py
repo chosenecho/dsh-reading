@@ -6,7 +6,7 @@ import fitz
 from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas
 
-source = Path('plugins/dsh-reading/republic-source.txt').read_text(encoding='utf8', errors='replace')
+source = Path('republic-source.txt').read_text(encoding='utf8', errors='replace')
 start = source.find('*** START OF THE PROJECT GUTENBERG EBOOK')
 end = source.find('*** END OF THE PROJECT GUTENBERG EBOOK')
 source = source[start:end] if start >= 0 and end > start else source
@@ -16,7 +16,7 @@ for paragraph in re.split(r'\n\s*\n', source):
     if paragraph:
         lines.extend(textwrap.wrap(paragraph, width=82) or [''])
 chunks = [lines[index:index + 45] for index in range(0, len(lines), 45)]
-output = Path('plugins/dsh-reading/republic-longbook-demo.pdf')
+output = Path('republic-longbook-demo.pdf')
 pdf = canvas.Canvas(str(output), pagesize=A4)
 for page, chunk in enumerate(chunks, 1):
     y = 800

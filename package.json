@@ -30,7 +30,7 @@
   },
   "scripts": {
     "build": "node build.mjs",
-    "test": "node --test *.test.mjs"
+    "test": "node --test *.test.mjs p01-tests.mjs"
   },
   "engines": {
     "node": ">=24",

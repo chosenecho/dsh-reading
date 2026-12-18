@@ -14,7 +14,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import uuid4
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parent
 READ_ACTIONS = {"load", "view", "poll", "bookmark"}
 HOST_ACTIONS = {"/api/settings/describe", "/api/dynamicCordisRunner/syncInspectManifest", "/api/dynamicCordisRunner/inventory", "/api/models/catalog", "/api/credentials/describe", "/api/web/listProviders", "/api/agentPresets/list", "/api/deviceHub/reportBrowserDetails", "/api/deviceHub/reportRecognition", "/api/remoteConnection/status", "/api/session/list", "/api/permissionPresets/catalog", "/api/session/create", "/api/llm/listProviders", "/api/llm/listConfigurableProviders", "/api/schedule/catalog", "/api/commands/list", "/api/skills/list", "/api/session/projections"}
 
@@ -142,7 +142,7 @@ def main():
     (out/"report.json").write_text(json.dumps(report),encoding="utf8")
     print("initializing",flush=True)
     try:
-        sys.path.insert(0,str(ROOT)); from scripts.dsh_lab import open as lab; from playwright.sync_api import sync_playwright
+        sys.path.insert(0,str(ROOT.parent / 'try-together')); from scripts.dsh_lab import open as lab; from playwright.sync_api import sync_playwright
         if not lab.existing_tunnel(args.host): raise RuntimeError("Existing lab tunnel required, no tunnel started")
         with sync_playwright() as pw:
             print("launch browser",flush=True); browser=pw.chromium.launch(timeout=20000); print("create context",flush=True); context=browser.new_context(viewport={"width":1550,"height":1000},service_workers="block"); context.add_init_script("""(() => { const send=WebSocket.prototype.send; WebSocket.prototype.send=function(data){if(typeof data==='string' && /completions|generate|inbox|sendMessage|chat.send|message.send/i.test(data))throw Error('Model submission blocked by acceptance'); return send.call(this,data)} })()""")

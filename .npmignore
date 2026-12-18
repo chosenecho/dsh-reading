@@ -1,0 +1,4 @@
+node_modules/
+*.log
+deploy.tar
+tests/scenarios/

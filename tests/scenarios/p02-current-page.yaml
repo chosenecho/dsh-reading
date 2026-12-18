@@ -1,0 +1,35 @@
+id: reading-P02-current-page
+title: 手动翻页后说“这一页”，读取的是当前可见页；收起阅读器
+plugins: [reading]
+covers: [P02, P03]
+fixtures: [reading-demo.pdf]
+steps:
+  - say: 打开 reading-demo.pdf。
+    script:
+      - {tool: reading_document, args: {action: open, path: reading-demo.pdf, page: 1}}
+    expect:
+      ui:
+        - {label: PDF 第 1 页}
+  - do:
+      - {click: {role: button, name: 下一页}}
+      - {click: {role: button, name: 下一页}}
+    expect:
+      ui:
+        - {label: PDF 第 3 页}
+  - say: 翻译这一页。
+    script:
+      - {tool: reading_document, args: {action: state}}
+      - {tool: reading_document, args: {action: pages}}
+    expect:
+      tools:
+        - {name: reading_document, args: {action: pages}, result_contains: ['"pages":[3]']}
+      unchanged: [reading-demo.pdf]
+  - say: 收起阅读器。
+    script:
+      - {tool: reading_document, args: {action: close}}
+    expect:
+      tools:
+        - {name: reading_document, args: {action: close}}
+      ui:
+        - {label: PDF 第 3 页, state: hidden}
+      unchanged: [reading-demo.pdf]

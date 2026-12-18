@@ -36,7 +36,7 @@ with sync_playwright() as p:
   if captured:break
  assert captured, 'no page capture returned'
  result=captured[0];assert result['candidates'][0]['page']==2,str(result)[:300]
- page.screenshot(path='plugins/dsh-reading/search-smoke-preview.png')
+ page.screenshot(path='search-smoke-preview.png')
  assert not errors,errors
  print(json.dumps({'render':True,'manualBookmarks':True,'find':result,'javascriptErrors':errors}))
  b.close()

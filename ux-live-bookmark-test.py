@@ -1,7 +1,7 @@
 import subprocess,re,json,time
 from pathlib import Path
 from playwright.sync_api import sync_playwright
-out=Path('plugins/dsh-reading/ux-live-bookmark-result.json')
+out=Path('ux-live-bookmark-result.json')
 for attempt in range(10):
  log=subprocess.check_output(['ssh','pc-gpu','wsl.exe','-u','root','--','head','-c','50000','/var/log/ka-dsh-web.log']).decode()
  if 'token=' in log:break
@@ -41,4 +41,4 @@ with sync_playwright() as p:
   result={'prompt':prompt,'visiblePage':page.get_by_role('spinbutton',name='页码').input_value() if page.get_by_role('spinbutton',name='页码').count() else None,'seconds':round(time.time()-start,1),'jobs':jobs[before:],'body':body[-16000:]}
   results.append(result);out.write_text(json.dumps({'results':results,'errors':errors},ensure_ascii=False,indent=2),encoding='utf8')
   print(prompt,result["visiblePage"],jobs[before:],flush=True)
- page.screenshot(path='plugins/dsh-reading/ux-live-bookmark-preview.png');b.close()
+ page.screenshot(path='ux-live-bookmark-preview.png');b.close()
