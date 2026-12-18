@@ -35,8 +35,8 @@ with sync_playwright() as p:
  page.get_by_role('button',name='打开右侧边栏',exact=True).click();page.wait_for_timeout(400)
  page.get_by_role('button',name='阅读',exact=True).click();page.wait_for_timeout(400)
  rd=page.get_by_role('region',name='PDF 阅读器')
- rd.get_by_role('button',name='更多操作',exact=True).click();rd.get_by_role('button',name='打开文件',exact=True).click()
- rd.get_by_role('textbox',name='PDF 路径').fill('reading-demo.pdf');rd.get_by_role('button',name='打开 PDF',exact=True).click();page.wait_for_timeout(1200)
+ if rd.get_by_role('button',name='切换 PDF',exact=True).is_visible(): rd.get_by_role('button',name='切换 PDF',exact=True).click()
+ rd.get_by_title('reading-demo.pdf',exact=True).click();page.wait_for_timeout(1200)
 
  jump=rd.get_by_role('textbox',name='页码',exact=True)
  send('翻译这一页，注明文件页序。')

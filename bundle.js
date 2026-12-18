@@ -25809,6 +25809,7 @@
     if (!Array.isArray(pages) || !pages.length || pages.length > 4 || pages.some((p) => !Number.isInteger(p) || p < 1 || p > total)) throw Error("\u8BF7\u6307\u5B9A\u6709\u6548\u9875\u7801\uFF0C\u6BCF\u6B21\u6700\u591A 4 \u9875\u3002");
     return [...new Set(pages)].sort((a, b) => a - b);
   }
+  var maxPDFBytes = 64 * 1024 * 1024;
 
   // navigation.mjs
   async function readOutline(doc) {
@@ -26147,11 +26148,24 @@
 
 .rd-menu{background:var(--dsw-alias-button-floating-fill);border-radius:14px;box-shadow:var(--dsw-elevation-panel)}
 .rd-paper:has(.rd-empty){display:flex;background:var(--bg);scrollbar-gutter:auto}
-.rd-empty{max-width:none;padding:24px 0}
+.rd-empty{width:min(100%,478px);max-width:none;padding:24px 0;flex:none}
+.rd-picker{text-align:left;font-size:13px;line-height:1.5}
+.rd-empty .rd-picker{margin-top:20px}
+.rd-picker .rd-row{gap:8px;margin-bottom:6px}
+.rd-picker .rd-row button{margin:0 0 0 auto}
+.rd-picker .rd-find{position:relative;margin-bottom:8px}
+.rd-find>svg{position:absolute;left:12px;top:12px;color:var(--dsw-alias-label-secondary,inherit);pointer-events:none}
+.rd .rd-picker input[type=search]{width:100%;height:40px;padding:8px 12px 8px 36px;border:1px solid var(--dsw-alias-border-l2,var(--line));border-radius:10px;background:var(--dsw-alias-bg-layer-1,var(--bg))}
+.rd button.rd-file{width:100%;white-space:normal;text-align:left;gap:10px;padding:10px 8px;overflow-wrap:anywhere}
+.rd-file>svg{width:20px;height:20px;color:var(--dsw-alias-label-secondary,inherit)}
+.rd-file>span{flex:1}.rd-file small{display:block;margin-top:2px}
+.rd-file>small{flex:none}.rd .rd-picker button.rd-file[aria-current=true]{background:var(--hover)}
+.rd-picker .rd-message{text-align:center;padding:20px 0}.rd-message button{margin:6px auto}
+.rd-side .rd-file{padding-inline:4px;gap:6px}
 .rd:has(.rd-empty) .rd-bar{display:none}
 .rd textarea{min-height:84px;resize:vertical}.rd :is(input,textarea,select):disabled{opacity:.5;cursor:default}.rd :is(input,textarea,select)[aria-invalid=true]{border-color:var(--dsw-alias-state-error-primary)}.rd :is(input,textarea,select):focus-visible{outline:2px solid var(--dsw-alias-label-secondary);outline-offset:2px}@media(pointer:coarse){.rd button{min-height:40px}}
 `;
-    const icons = { book: "M12 6C9 4 6 4 2 5v14q6-2 10 0 4-2 10 0V5q-6-1-10 1v13", prev: "m15 18-6-6 6-6", next: "m9 18 6-6-6-6", search: "M21 21l-5-5 M19 10a9 9 0 1 1-18 0 9 9 0 0 1 18 0", bookmark: "M6 3h12v18l-6-4-6 4z", open: "M3 7h7l2-3h9v15H3z", quote: "M8 5H3v7h5V5zm0 7c0 5-5 6-5 6 M21 5h-5v7h5V5zm0 7c0 5-5 6-5 6", close: "m6 6 12 12 M6 18 18 6", outline: "M8 5h13 M8 12h13 M8 19h13 M3 5h1 M3 12h1 M3 19h1", more: "M5 12h1 M11 12h1 M17 12h1", back: "M9 4 4 9l5 5 M4 9h10a6 6 0 0 1 0 12" };
+    const icons = { file: "M5 2h9l6 6v14H5z M14 2v6h6 M9 13h7 M9 17h5", refresh: "M20 10a8 8 0 1 0-1 7 M20 4v6h-6", book: "M12 6C9 4 6 4 2 5v14q6-2 10 0 4-2 10 0V5q-6-1-10 1v13", prev: "m15 18-6-6 6-6", next: "m9 18 6-6-6-6", search: "M21 21l-5-5 M19 10a9 9 0 1 1-18 0 9 9 0 0 1 18 0", bookmark: "M6 3h12v18l-6-4-6 4z", open: "M3 7h7l2-3h9v15H3z", quote: "M8 5H3v7h5V5zm0 7c0 5-5 6-5 6 M21 5h-5v7h5V5zm0 7c0 5-5 6-5 6", close: "m6 6 12 12 M6 18 18 6", outline: "M8 5h13 M8 12h13 M8 19h13 M3 5h1 M3 12h1 M3 19h1", more: "M5 12h1 M11 12h1 M17 12h1", back: "M9 4 4 9l5 5 M4 9h10a6 6 0 0 1 0 12" };
     const icon = (name) => h("svg", { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true }, h("path", { d: icons[name] }));
     const highlighted = (text, terms = []) => {
       const words = [...new Set(terms.filter((t) => typeof t === "string" && t))].sort((a, b) => b.length - a.length);
@@ -26159,9 +26173,57 @@
       const re = new RegExp("(" + words.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|") + ")", "giu");
       return String(text ?? "").split(re).map((t, i) => i % 2 ? h("mark", { key: i }, t) : t);
     };
+    function PDFPicker({ m, path, disabled, choose }) {
+      const [query, setQuery] = useState(""), [revision, refresh] = useState(0);
+      const [result, setResult] = useState({ files: [], loading: true });
+      useEffect(() => {
+        const controller = new AbortController(), { signal } = controller;
+        setResult((prev) => ({ ...prev, loading: true, error: false }));
+        m.call("list", { currentPath: path }, signal).then((data) => {
+          if (!signal.aborted) setResult(data);
+        }).catch(() => {
+          if (!signal.aborted) setResult({ files: [], error: true });
+        });
+        return () => controller.abort();
+      }, [m, path, revision]);
+      const filter = query.trim().toLowerCase().replaceAll(String.fromCharCode(92), "/");
+      const files = result.files.filter((file) => file.path.toLowerCase().includes(filter));
+      const retry2 = () => refresh((n) => n + 1);
+      let message;
+      if (result.error) message = ["\u65E0\u6CD5\u8BFB\u53D6\u5DE5\u4F5C\u533A\u6587\u4EF6\u3002", h("button", { type: "button", onClick: retry2 }, "\u91CD\u8BD5")];
+      else if (result.loading && !files.length) message = ["\u6B63\u5728\u67E5\u627E PDF\u2026"];
+      else if (!result.files.length) message = [result.skipped ? "\u53EF\u8BBF\u95EE\u7684\u76EE\u5F55\u4E2D\u6682\u65E0 PDF" : "\u5DE5\u4F5C\u533A\u4E2D\u6682\u65E0 PDF", h("p", { className: "rd-muted" }, "\u5C06 PDF \u653E\u5165\u5F53\u524D\u5DE5\u4F5C\u533A\u540E\uFF0C\u70B9\u51FB\u5237\u65B0\u3002")];
+      else if (!files.length) message = ["\u6CA1\u6709\u5339\u914D\u7684 PDF", h("button", { type: "button", onClick: () => setQuery("") }, "\u6E05\u9664\u641C\u7D22")];
+      return h(
+        "div",
+        { className: "rd-picker" },
+        h(
+          "div",
+          { className: "rd-row" },
+          !path && h("strong", null, "\u5DE5\u4F5C\u533A PDF"),
+          h("small", { "aria-live": "polite" }, result.loading ? "\u67E5\u627E\u4E2D\u2026" : result.error ? "" : files.length + " \u4EFD"),
+          h("button", { type: "button", onClick: retry2, disabled: !!result.loading, "aria-label": "\u5237\u65B0 PDF \u5217\u8868", title: "\u5237\u65B0 PDF \u5217\u8868" }, icon("refresh"))
+        ),
+        h("div", { className: "rd-find" }, icon("search"), h("input", { type: "search", "aria-label": "\u641C\u7D22\u6587\u4EF6\u540D\u6216\u76EE\u5F55", placeholder: "\u641C\u7D22\u6587\u4EF6\u540D\u6216\u76EE\u5F55", value: query, onChange: (e) => setQuery(e.target.value) })),
+        !!result.skipped && h("small", null, "\u6709 " + result.skipped + " \u4E2A\u76EE\u5F55\u65E0\u6CD5\u8BFB\u53D6"),
+        message && h("div", { className: "rd-message" }, ...message),
+        files.map((file) => {
+          const split = file.path.lastIndexOf("/"), name = file.path.slice(split + 1), dir = split < 0 ? "\u5DE5\u4F5C\u533A\u6839\u76EE\u5F55" : file.path.slice(0, split);
+          const size = !Number.isFinite(file.size) ? "" : file.size >= 1048576 ? (file.size / 1048576).toFixed(1) + " MiB" : Math.ceil(file.size / 1024) + " KiB";
+          const note = file.tooLarge ? "\u8D85\u8FC7 64 MiB" : file.current ? "\u9605\u8BFB\u4E2D" : "";
+          return h(
+            "button",
+            { type: "button", key: file.path, title: file.path, className: "rd-file", disabled: disabled || file.tooLarge, "aria-current": file.current || void 0, onClick: () => choose(file) },
+            icon("file"),
+            h("span", null, name, h("small", null, [dir, note || path && size].filter(Boolean).join(" \xB7 "))),
+            !path && size && h("small", null, size)
+          );
+        })
+      );
+    }
     return function Reader({ sessionId, inputActions }) {
       const m = model(sessionId), s = useSyncExternalStore(m.subscribe, m.snapshot), root = useRef(), box = useRef(), canvas = useRef(), trigger = useRef(), jump = useRef(), aside = useRef(), menuButton = useRef(), menuBox = useRef(), menuTrigger = useRef(), painted = useRef();
-      const [size, setSize] = useState([0, 0]), [narrow, setNarrow] = useState(false), [path, setPath] = useState(""), [query, setQuery] = useState(""), [title, setTitle] = useState(""), [note, setNote] = useState(""), [editing, setEditing] = useState(null), [undo, setUndo] = useState(null), [error, setError] = useState(""), [busy, setBusy] = useState(false), [menu, setMenu] = useState(null), [range, setRange] = useState(["1", "1"]), [percent, setPercent] = useState(null), [renderError, setRenderError] = useState(""), [revision, setRevision] = useState(0), [hits, setHits] = useState([]), [rendering, setRendering] = useState(false);
+      const [size, setSize] = useState([0, 0]), [narrow, setNarrow] = useState(false), [query, setQuery] = useState(""), [title, setTitle] = useState(""), [note, setNote] = useState(""), [editing, setEditing] = useState(null), [undo, setUndo] = useState(null), [error, setError] = useState(""), [busy, setBusy] = useState(false), [menu, setMenu] = useState(null), [range, setRange] = useState(["1", "1"]), [percent, setPercent] = useState(null), [renderError, setRenderError] = useState(""), [revision, setRevision] = useState(0), [hits, setHits] = useState([]), [rendering, setRendering] = useState(false);
       const work = async (fn) => {
         setError("");
         setBusy(true);
@@ -26222,6 +26284,9 @@
         const el = aside.current?.querySelector("input,textarea,button");
         if (el && (root.current?.contains(document.activeElement) || document.activeElement === document.body)) el.focus();
       }, [s.panel]);
+      useEffect(() => {
+        if (!narrow && menu === "more") setMenu(null);
+      }, [narrow, menu]);
       useEffect(() => {
         if (menu) menuBox.current?.querySelector("button,input")?.focus();
       }, [menu]);
@@ -26329,13 +26394,17 @@
       const zoomControls = () => h("div", { className: "rd-group", role: "group", "aria-label": "\u7F29\u653E" }, h("select", { "aria-label": "\u9875\u9762\u7F29\u653E", value: s.fit || "width", disabled: !s.total, onChange: (e) => m.set({ fit: e.target.value, zoom: 1 }) }, h("option", { value: "width" }, "\u9002\u5408\u5BBD\u5EA6"), h("option", { value: "page" }, "\u6574\u9875"), h("option", { value: "actual" }, "100%")), button("\u7F29\u5C0F", () => m.set({ zoom: Math.max(0.5, (s.zoom || 1) - 0.25) }), null, !s.total), h("small", { "aria-label": "\u5B9E\u9645\u7F29\u653E\u6BD4\u4F8B" }, percent === null ? "\u2014" : percent + "%"), button("\u653E\u5927", () => m.set({ zoom: Math.min(3, (s.zoom || 1) + 0.25) }), null, !s.total));
       const outline = (items, depth = 0) => h("ul", null, (items || []).map((x, i) => h("li", { key: i }, h("div", { className: "rd-row" }, button(x.title || "\u672A\u547D\u540D\u7AE0\u8282", () => work(() => locate(x.page, { source: "outline" })), null, !Number.isInteger(x.page), { className: "rd-item", "aria-current": x.page === s.page ? "page" : void 0 }), Number.isInteger(x.page) && h("small", null, x.page)), x.items?.length && depth < 30 ? h("details", { open: true }, h("summary", null, "\u5B50\u7AE0\u8282"), outline(x.items, depth + 1)) : null)));
       let side = null;
-      if (s.panel === "open") side = h("form", { onSubmit: (e) => {
-        e.preventDefault();
-        void work(async () => {
-          await m.open(path, () => show(sessionId));
-          if (!m.snapshot().loading) close();
-        });
-      } }, h("label", null, "\u5DE5\u4F5C\u533A PDF \u8DEF\u5F84", h("input", { "aria-label": "PDF \u8DEF\u5F84", value: path, onChange: (e) => setPath(e.target.value), placeholder: "reading-demo.pdf", required: true })), h("small", null, "\u6700\u5927 64 MiB"), h("button", { type: "submit", className: "rd-primary", disabled: busy || !!s.loading }, s.loading ? "\u6253\u5F00\u4E2D\u2026" : "\u6253\u5F00 PDF"), s.loading && button("\u53D6\u6D88\u6253\u5F00", () => m.cancelOpen?.()));
+      const picker = h(PDFPicker, { key: sessionId, m, path: s.path, disabled: busy || !!s.loading, choose: (file) => {
+        if (file.current) {
+          close();
+          return;
+        }
+        void work(() => m.open(file.path, () => {
+          if (m.snapshot().panel === "open") close();
+          show(sessionId);
+        }));
+      } });
+      if (s.panel === "open") side = picker;
       if (s.panel === "outline") side = s.outline?.length ? outline(s.outline) : h("p", { className: "rd-muted" }, busy ? "\u8BFB\u53D6\u76EE\u5F55\u4E2D\u2026" : "\u65E0\u5185\u5D4C\u76EE\u5F55");
       if (s.panel === "search") side = h("div", null, h("form", { onSubmit: (e) => {
         e.preventDefault();
@@ -26357,7 +26426,7 @@
         });
       } }, h("label", null, "\u4E66\u7B7E\u6807\u9898", h("input", { "aria-label": "\u4E66\u7B7E\u6807\u9898", value: title, onChange: (e) => setTitle(e.target.value), required: true, maxLength: 200 })), h("label", null, "\u5907\u6CE8\uFF08\u53EF\u9009\uFF09", h("textarea", { "aria-label": "\u4E66\u7B7E\u5907\u6CE8", value: note, onChange: (e) => setNote(e.target.value), rows: 4, maxLength: 2e3 })), h("small", null, "\u6587\u4EF6\u9875\u5E8F \xB7 \u7B2C " + (editing?.page || s.page) + " \u9875"), h("button", { type: "submit", className: "rd-primary", disabled: busy }, "\u4FDD\u5B58\u4E66\u7B7E"));
       let popup = null;
-      if (menu === "more") popup = h("div", null, button("\u6253\u5F00\u6587\u4EF6", (e) => panel("open", e), "open"), zoomControls());
+      if (menu === "more" && narrow) popup = zoomControls();
       if (menu === "quote") popup = h("div", null, button("\u5F15\u7528\u5F53\u524D\u9875", () => quote([s.page]), "quote"), button("\u5F15\u7528\u4E0A\u4E00\u9875\u548C\u672C\u9875", () => quote([s.page - 1, s.page]), null, s.page < 2), h("form", { onSubmit: (e) => {
         e.preventDefault();
         const a = Number(range[0]), b = Number(range[1]);
@@ -26416,7 +26485,7 @@
       return h("section", { ref: root, className: "rd", "aria-label": "PDF \u9605\u8BFB\u5668", onKeyDown: keyDown }, h("style", null, css), h("div", { className: "rd-bar", role: "toolbar", "aria-label": "\u9605\u8BFB\u64CD\u4F5C" }, h("form", { className: "rd-group", onSubmit: submitJump, "aria-label": "\u9875\u7801\u5BFC\u822A" }, button("\u4E0A\u4E00\u9875", () => work(() => locate(s.page - 1, { source: "toolbar" })), "prev", !s.total || s.page === 1), h("input", { key: s.path, ref: jump, className: "rd-page", "aria-label": "\u9875\u7801", defaultValue: s.page, inputMode: "numeric", onBlur: () => {
         jump.current.value = m.snapshot().page;
         jump.current.removeAttribute("aria-invalid");
-      }, disabled: !s.total }), h("small", null, "/ " + s.total), button("\u4E0B\u4E00\u9875", () => work(() => locate(s.page + 1, { source: "toolbar" })), "next", !s.total || s.page === s.total)), !narrow && h("div", { className: "rd-group rd-zoom" }, zoomControls()), h("div", { className: "rd-group rd-tools", role: "group", "aria-label": "\u9605\u8BFB\u8F85\u52A9" }, button("\u76EE\u5F55", (e) => {
+      }, disabled: !s.total }), h("small", null, "/ " + s.total), button("\u4E0B\u4E00\u9875", () => work(() => locate(s.page + 1, { source: "toolbar" })), "next", !s.total || s.page === s.total)), !narrow && h("div", { className: "rd-group rd-zoom" }, zoomControls()), h("div", { className: "rd-group rd-tools", role: "group", "aria-label": "\u9605\u8BFB\u8F85\u52A9" }, button("\u5207\u6362 PDF", (e) => panel("open", e), "open", !s.total, { "aria-pressed": s.panel === "open" }), button("\u76EE\u5F55", (e) => {
         panel("outline", e);
         if (s.panel !== "outline") void work(() => m.outline?.());
       }, "outline", !s.total, { "aria-pressed": s.panel === "outline" }), button("\u641C\u7D22", (e) => panel("search", e), "search", !s.total, { "aria-pressed": s.panel === "search" }), button("\u4E66\u7B7E", (e) => {
@@ -26425,7 +26494,7 @@
       }, "bookmark", !s.total, { "aria-pressed": s.panel === "bookmarks" }), button("\u5F15\u7528\u5F53\u524D\u9875", () => quote([s.page]), "quote", !s.total), button("\u5F15\u7528\u9009\u9879", (e) => {
         setRange([String(s.page), String(s.page)]);
         toggleMenu("quote", e);
-      }, "next", !s.total, { "aria-expanded": menu === "quote" }), button("\u66F4\u591A\u64CD\u4F5C", (e) => toggleMenu("more", e), "more", false, { ref: menuButton, "aria-expanded": menu === "more" }))), popup && h("div", { className: "rd-menu", ref: menuBox, role: "dialog", "aria-label": menu === "quote" ? "\u5F15\u7528\u9009\u9879" : menu === "more" ? "\u66F4\u591A\u64CD\u4F5C" : "\u4E66\u7B7E\u66F4\u591A\u64CD\u4F5C" }, popup), h("div", { className: "rd-main" }, side && h("div", { className: "rd-mask", "aria-hidden": true, onClick: close }), side && h("aside", { ref: aside, className: "rd-side", "aria-label": "\u9605\u8BFB\u8F85\u52A9\u9762\u677F", role: narrow ? "dialog" : void 0, "aria-modal": narrow || void 0 }, h("header", { className: "rd-row" }, h("h3", null, { open: "\u6253\u5F00\u6587\u4EF6", outline: "\u76EE\u5F55", search: "\u67E5\u627E\u5185\u5BB9", bookmarks: "\u4E66\u7B7E", save: editing ? "\u7F16\u8F91\u4E66\u7B7E" : "\u4FDD\u5B58\u4F4D\u7F6E" }[s.panel]), button("\u5173\u95ED\u9762\u677F", close, "close")), side), h("div", { ref: box, className: "rd-paper", tabIndex: 0, "aria-label": "\u9605\u8BFB\u9875\u9762", "aria-busy": !!s.loading || rendering }, s.total ? h("div", { className: "rd-sheet" }, h("canvas", { ref: canvas, role: "img", "aria-label": "PDF \u7B2C " + s.page + " \u9875" }), hits.map((r, i) => h("div", { key: i, className: "rd-hit", style: r, "aria-hidden": true, title: "\u5339\u914D\u8BCD\u6240\u5728\u6587\u5B57\u5757" }))) : h("div", { className: "rd-empty" }, icon("book"), h("h2", null, "\u5F00\u59CB\u9605\u8BFB"), h("p", { className: "rd-muted" }, "\u544A\u8BC9 AI \u4F60\u60F3\u8BFB\u54EA\u4EFD PDF\u3002"), button("\u9009\u62E9 PDF", (e) => panel("open", e), null, false, { className: "rd-primary" })))), h("footer", { className: "rd-foot", role: "status", "aria-live": "polite" }, h("span", { className: "rd-status " + (error || renderError ? "rd-error" : "rd-muted") }, error || renderError || (s.loading ? "\u6253\u5F00\u4E2D\u2026" : rendering ? "\u52A0\u8F7D\u9875\u9762\u4E2D\u2026" : s.status || (s.total ? "\u7B2C " + s.page + " \u9875" + (s.pageLabels?.[s.page - 1] ? " \xB7 \u5370\u5237\u9875\u7801 " + s.pageLabels[s.page - 1] : "") + " \xB7 \u6587\u4EF6\u9875\u5E8F" + (s.locationNotice ? " \xB7 " + s.locationNotice : "") : ""))), s.returnLocation && button("\u8FD4\u56DE\u4E0A\u6B21\u4F4D\u7F6E", () => work(() => m.back?.()), "back"), renderError && button("\u91CD\u8BD5\u6E32\u67D3", () => setRevision((n) => n + 1)), syncFailed && button("\u91CD\u8BD5\u540C\u6B65", () => work(() => m.retrySync?.())), s.loading && s.panel !== "open" && button("\u53D6\u6D88\u6253\u5F00", () => m.cancelOpen?.()), error && button("\u6E05\u9664\u63D0\u793A", () => setError("")), undo && button("\u64A4\u9500\u5220\u9664", () => work(async () => {
+      }, "next", !s.total, { "aria-expanded": menu === "quote" }), narrow && button("\u66F4\u591A\u64CD\u4F5C", (e) => toggleMenu("more", e), "more", false, { ref: menuButton, "aria-expanded": menu === "more" }))), popup && h("div", { className: "rd-menu", ref: menuBox, role: "dialog", "aria-label": menu === "quote" ? "\u5F15\u7528\u9009\u9879" : menu === "more" ? "\u66F4\u591A\u64CD\u4F5C" : "\u4E66\u7B7E\u66F4\u591A\u64CD\u4F5C" }, popup), h("div", { className: "rd-main" }, side && h("div", { className: "rd-mask", "aria-hidden": true, onClick: close }), side && h("aside", { ref: aside, className: "rd-side", "aria-label": "\u9605\u8BFB\u8F85\u52A9\u9762\u677F", role: narrow ? "dialog" : void 0, "aria-modal": narrow || void 0 }, h("header", { className: "rd-row" }, h("h3", null, { open: "\u5DE5\u4F5C\u533A PDF", outline: "\u76EE\u5F55", search: "\u67E5\u627E\u5185\u5BB9", bookmarks: "\u4E66\u7B7E", save: editing ? "\u7F16\u8F91\u4E66\u7B7E" : "\u4FDD\u5B58\u4F4D\u7F6E" }[s.panel]), button("\u5173\u95ED\u9762\u677F", close, "close")), side), h("div", { ref: box, className: "rd-paper", tabIndex: 0, "aria-label": "\u9605\u8BFB\u9875\u9762", "aria-busy": !!s.loading || rendering }, s.total ? h("div", { className: "rd-sheet" }, h("canvas", { ref: canvas, role: "img", "aria-label": "PDF \u7B2C " + s.page + " \u9875" }), hits.map((r, i) => h("div", { key: i, className: "rd-hit", style: r, "aria-hidden": true, title: "\u5339\u914D\u8BCD\u6240\u5728\u6587\u5B57\u5757" }))) : h("div", { className: "rd-empty" }, icon("book"), h("h2", null, "\u5F00\u59CB\u9605\u8BFB"), h("p", { className: "rd-muted" }, "\u9009\u62E9\u4E00\u4EFD PDF\uFF0C\u6216\u544A\u8BC9 AI \u4F60\u60F3\u8BFB\u54EA\u4E00\u4EFD\u3002"), picker))), h("footer", { className: "rd-foot", role: "status", "aria-live": "polite" }, h("span", { className: "rd-status " + (error || renderError ? "rd-error" : "rd-muted") }, error || renderError || (s.loading ? "\u6253\u5F00\u4E2D\u2026" : rendering ? "\u52A0\u8F7D\u9875\u9762\u4E2D\u2026" : s.status || (s.total ? "\u7B2C " + s.page + " \u9875" + (s.pageLabels?.[s.page - 1] ? " \xB7 \u5370\u5237\u9875\u7801 " + s.pageLabels[s.page - 1] : "") + " \xB7 \u6587\u4EF6\u9875\u5E8F" + (s.locationNotice ? " \xB7 " + s.locationNotice : "") : ""))), s.returnLocation && button("\u8FD4\u56DE\u4E0A\u6B21\u4F4D\u7F6E", () => work(() => m.back?.()), "back"), renderError && button("\u91CD\u8BD5\u6E32\u67D3", () => setRevision((n) => n + 1)), syncFailed && button("\u91CD\u8BD5\u540C\u6B65", () => work(() => m.retrySync?.())), s.loading && button("\u53D6\u6D88\u6253\u5F00", () => m.cancelOpen?.()), error && button("\u6E05\u9664\u63D0\u793A", () => setError("")), undo && button("\u64A4\u9500\u5220\u9664", () => work(async () => {
         await bookmark({ action: "bookmark_add", path: undo.path, page: undo.page, title: undo.title, note: undo.note });
         setUndo(null);
       }))));
@@ -26464,8 +26533,8 @@
     const { createElement: h, useEffect, useRef, useSyncExternalStore } = require2("react"), models = /* @__PURE__ */ new Map();
     function model(sid) {
       if (models.has(sid)) return models.get(sid);
-      const call = async (action, data = {}) => {
-        const r = await fetch("/ka-reading", { method: "POST", headers: { "Content-Type": "application/json", "X-KA-Reading": "1" }, body: JSON.stringify({ sessionId: sid, action, ...data }) });
+      const call = async (action, data = {}, signal) => {
+        const r = await fetch("/ka-reading", { signal, method: "POST", headers: { "Content-Type": "application/json", "X-KA-Reading": "1" }, body: JSON.stringify({ sessionId: sid, action, ...data }) });
         if (!r.ok) throw Error("\u9605\u8BFB\u8FDE\u63A5\u5931\u8D25");
         const v = await r.json();
         if (v.error) throw Error(v.error);

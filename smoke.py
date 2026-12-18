@@ -8,7 +8,7 @@ with sync_playwright() as p:
  page.goto('http://127.0.0.1:18958/?token='+token);page.wait_for_timeout(3000)
  page.get_by_role('button',name='打开右侧边栏',exact=True).click()
  page.get_by_role('button',name=re.compile('阅读.*PDF')).click()
- page.get_by_role('textbox',name='PDF 路径').fill('reading-demo.pdf');page.get_by_role('button',name='打开',exact=True).click()
+ page.get_by_title('reading-demo.pdf',exact=True).click()
  page.get_by_role('spinbutton',name='页码').wait_for();page.wait_for_timeout(2000)
  page.get_by_role('button',name='下一页',exact=True).click();page.wait_for_timeout(600)
  assert page.get_by_role('spinbutton',name='页码').input_value()=='2'

@@ -8,7 +8,7 @@ window.__ModuleLoader__.load({id:'dsh-reading',factory(require){
 const {createElement:h,useEffect,useRef,useSyncExternalStore}=require('react'),models=new Map();
 function model(sid){
  if(models.has(sid))return models.get(sid);
- const call=async(action,data={})=>{const r=await fetch('/ka-reading',{method:'POST',headers:{'Content-Type':'application/json','X-KA-Reading':'1'},body:JSON.stringify({sessionId:sid,action,...data})});if(!r.ok)throw Error('阅读连接失败');const v=await r.json();if(v.error)throw Error(v.error);return v};
+ const call=async(action,data={},signal)=>{const r=await fetch('/ka-reading',{signal,method:'POST',headers:{'Content-Type':'application/json','X-KA-Reading':'1'},body:JSON.stringify({sessionId:sid,action,...data})});if(!r.ok)throw Error('阅读连接失败');const v=await r.json();if(v.error)throw Error(v.error);return v};
  const indexedFind=async(_doc,query,{isCancelled=()=>false}={})=>{
   const request=async data=>{if(isCancelled())throw Error('阅读目标已切换，搜索已取消');const r=await fetch('/ka-pdf-index',{method:'POST',headers:{'Content-Type':'application/json','X-KA-Reading':'1'},body:JSON.stringify({sessionId:sid,...data})});if(!r.ok)throw Error('索引服务不可用');const v=await r.json();if(v.error)throw Error(v.error);if(isCancelled())throw Error('阅读目标已切换，搜索已取消');return v};
   let doc=(await request({action:'ingest',path:m.snapshot().path})).document;

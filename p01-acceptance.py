@@ -63,7 +63,8 @@ def verify(page, report, out):
         expect(rd.get_by_role("img", name=f"PDF 第 {n} 页", exact=True)).to_be_visible()
         expect(rd.get_by_role("status")).to_contain_text(f"第 {n} 页")
     def open_pdf():
-        button("更多操作").click(); button("打开文件").click(); rd.get_by_role("textbox", name="PDF 路径", exact=True).fill("reading-demo.pdf"); button("打开 PDF").click()
+        if button("切换 PDF").is_visible(): button("切换 PDF").click()
+        rd.get_by_title("reading-demo.pdf", exact=True).click()
         expect(jump).to_be_enabled(); goto(1)
         page.wait_for_function("""() => { const c=document.querySelector('.rd canvas'); return c && c.width>0 && c.height>0 }""")
     check("sidebar entry", open_reader); check("open reading-demo.pdf and rendered canvas", open_pdf)
@@ -113,10 +114,9 @@ def verify(page, report, out):
         constraint=page.add_style_tag(content=".rd{width:320px!important;max-width:320px!important;min-width:0!important}")
         rd.evaluate("e=>{e.dataset.p01Style=e.getAttribute('style')||'';e.style.width='320px';e.style.maxWidth='320px'}")
         try:
-            for name in ["搜索", "目录", "书签", "打开文件"]:
-                if name=="打开文件": button("更多操作").click()
+            for name in ["搜索", "目录", "书签", "切换 PDF"]:
                 trigger=button(name); trigger.click(); expect(rd.get_by_label("阅读辅助面板",exact=True)).to_be_visible(); metrics=rd.evaluate("""e=>({width:e.clientWidth,overflow:e.scrollWidth-e.clientWidth,bad:[...e.querySelectorAll('button,input,select,aside,[role=toolbar]')].filter(x=>{const r=x.getBoundingClientRect(),p=e.getBoundingClientRect();return r.width>0&&(r.left<p.left-2||r.right>p.right+2)}).map(x=>x.getAttribute('aria-label')||x.tagName)})"""); assert metrics["width"]<=322 and metrics["overflow"]<=2 and not metrics["bad"], metrics; page.screenshot(path=str(out/(name+"-320.png"))); page.keyboard.press("Escape"); expect(rd.get_by_label("阅读辅助面板",exact=True)).to_have_count(0)
-                expect(button("更多操作") if name=="打开文件" else trigger).to_be_focused()
+                expect(trigger).to_be_focused()
         finally:
             constraint.evaluate("e=>e.remove()")
             rd.evaluate("e=>{e.setAttribute('style',e.dataset.p01Style);delete e.dataset.p01Style}")

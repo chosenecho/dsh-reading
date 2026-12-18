@@ -25,8 +25,8 @@ with sync_playwright() as p:
     page.get_by_role('button',name='打开右侧边栏',exact=True).click(); page.wait_for_timeout(400)
     page.get_by_role('button',name='阅读',exact=True).click(); page.wait_for_timeout(400)
     rd=page.get_by_role('region',name='PDF 阅读器')
-    rd.get_by_role('button',name='更多操作',exact=True).click(); rd.get_by_role('button',name='打开文件',exact=True).click()
-    rd.get_by_role('textbox',name='PDF 路径').fill('republic-longbook-demo.pdf'); rd.get_by_role('button',name='打开 PDF',exact=True).click(); page.wait_for_timeout(1500)
+    if rd.get_by_role('button',name='切换 PDF',exact=True).is_visible(): rd.get_by_role('button',name='切换 PDF',exact=True).click()
+    rd.get_by_title('republic-longbook-demo.pdf',exact=True).click(); page.wait_for_timeout(1500)
     editor=page.get_by_role('textbox',name=re.compile('描述你想要构建'))
     if not editor.count(): editor=page.locator('[contenteditable=true]').last
     editor.fill('帮我定位柏拉图讨论洞穴里的人把影子当成真实事物的段落，说明这一段前后的论证。')

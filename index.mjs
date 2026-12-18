@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto'
 import {readFile} from 'node:fs/promises'
 import {defineTool} from '@deepseek-ai/dsh-tools'
-import {readPDF} from './core.mjs'
+import {listPDFs,readPDF} from './core.mjs'
 import {bookmarkAction} from './bookmarks.mjs'
 import {readingContext} from './context.mjs'
 // Desktop strips Origin/Fetch-Site after checking its application origin.
@@ -64,7 +64,13 @@ export function apply(ctx) {
     try {
       let body='';for await(const chunk of req){body+=chunk;if(body.length>14000000)return res.writeHead(413).end()}
       const data=JSON.parse(body),sid=data.sessionId
-      if(!await ctx.workspaceFiles.scopeOf(sid)) return send({error:'工作区不可用'})
+      const scope=await ctx.workspaceFiles.scopeOf(sid)
+      if(!scope) return send({error:'工作区不可用'})
+      if(data.action==='list'){
+        const controller=new AbortController()
+        res.once('close',()=>controller.abort())
+        return send(await listPDFs(ctx.fs,scope.workspaceRoot,data.currentPath,controller.signal))
+      }
       if(data.action==='view'){
         views.set(sid,{path:typeof data.path==='string'?data.path:'',page:Number.isInteger(data.page)?data.page:1,total:data.total,version:data.version,visible:!!data.visible})
         return send({ok:true})
