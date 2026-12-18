@@ -1,0 +1,27 @@
+id: reading-P06-resume
+title: 新会话同书续读并定位共享标记
+plugins: [reading]
+covers: [P06, P07]
+fixtures: [reading-demo.pdf]
+steps:
+  - say: 打开 reading-demo.pdf 第二页，给 A bridge makes travel faster 加上批注“再读”。
+    script:
+      - {tool: reading_document, args: {action: open, path: reading-demo.pdf, page: 2}}
+      - {tool: reading_document, args: {action: annotation_add, query: A bridge makes travel faster, color: yellow, note: 再读}}
+    expect:
+      ui:
+        - {role: button, name: 编辑标记 再读}
+  - do: [{new_session: true}]
+  - say: 继续读 reading-demo.pdf，找回刚才的批注。
+    script:
+      - {tool: reading_document, args: {action: open, path: reading-demo.pdf}}
+      - {tool: reading_document, args: {action: annotation_list}}
+      - {tool: reading_document, args: {action: annotation_open, id: $last.marks.0.id}}
+    expect:
+      tools:
+        - {name: reading_document, args: {action: open}, result_contains: ['"page":2']}
+        - {name: reading_document, args: {action: annotation_open}, result_contains: [再读]}
+      ui:
+        - {role: img, name: PDF 第 2 页}
+        - {role: button, name: 编辑标记 再读}
+      unchanged: [reading-demo.pdf]

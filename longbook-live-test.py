@@ -40,8 +40,7 @@ with sync_playwright() as p:
         page.get_by_text('轨迹',exact=True).last.click(); page.wait_for_timeout(500); result['trace']=page.locator('body').inner_text()[-40000:]
     assert not result['errors'], result['errors']
     assert int(result['page']) > 200, result['page']
-    assert re.search(r'pdf_indexs*{[^}]*"action":s*"ingest"',result.get('trace',''))
-    assert re.search(r'pdf_indexs*{[^}]*"action":s*"query"',result.get('trace',''))
+    assert 'reading_document' in result.get('trace','') and 'find' in result.get('trace','')
     assert any(c.get('action')=='open' and c.get('page')==int(result['page']) and c.get('version') for c in result['calls'])
     assert rd.get_by_role('button',name='返回上次位置').count()
     page.screenshot(path=str(base/'longbook-live.png'))

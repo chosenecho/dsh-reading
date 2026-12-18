@@ -42,8 +42,7 @@ with sync_playwright() as p:
     print(json.dumps({'seconds':result['seconds'],'page':result['page'],'calls':result['calls'],'body':result['body'][-6000:],'trace':result.get('trace','')[-6000:],'errors':result['errors']},ensure_ascii=False))
     assert not result['errors'], result['errors']
     assert 60 <= int(result['page']) <= 90, result['page']
-    assert 'pdf_index' in result.get('trace','') and 'ingest' in result.get('trace','')
-    assert 'pdf_index' in result.get('trace','') and 'query' in result.get('trace','')
+    assert 'reading_document' in result.get('trace','') and 'find' in result.get('trace','')
     assert any(c.get('action')=='open' and c.get('page')==int(result['page']) and c.get('version') for c in result['calls'])
     assert rd.get_by_role('button',name='返回上次位置').count()
     page.screenshot(path=str(base/'longbook-live.png'))

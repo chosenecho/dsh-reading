@@ -1,0 +1,27 @@
+id: reading-P04-annotate-export
+title: 对话定位原句、保存中文批注并导出独立副本
+plugins: [reading]
+covers: [P01, P02, P03, P05]
+fixtures: [reading-demo.pdf]
+steps:
+  - say: 打开 reading-demo.pdf 第二页，把 A bridge makes travel faster 标黄，记一句“渡口与桥”。
+    script:
+      - {tool: reading_document, args: {action: open, path: reading-demo.pdf, page: 2}}
+      - {tool: reading_document, args: {action: annotation_add, query: A bridge makes travel faster, color: yellow, note: 渡口与桥}}
+    expect:
+      tools:
+        - {name: reading_document, args: {action: annotation_add}, result_contains: [渡口与桥]}
+      ui:
+        - {role: button, name: 编辑标记 渡口与桥}
+      unchanged: [reading-demo.pdf]
+  - say: 导出这本书的批注版，原件不动。
+    script:
+      - {tool: reading_document, args: {action: export}}
+    expect:
+      tools:
+        - {name: reading_document, args: {action: export}, result_contains: [已导出]}
+      files:
+        reading-demo-批注.pdf: {contains: ['%PDF-', '/Highlight']}
+      ui:
+        - {role: button, name: 打开副本}
+      unchanged: [reading-demo.pdf]
