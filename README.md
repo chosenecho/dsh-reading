@@ -1,10 +1,10 @@
-<p align="center"><img src="https://raw.githubusercontent.com/ChosenEcho/dsh-reading/main/icons/icon.png" width="112" height="112" alt="一起阅读 图标"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/ChosenEcho/read-together/main/icons/icon.png" width="112" height="112" alt="一起阅读 图标"></p>
 
 <h1 align="center">一起阅读 · dsh-reading</h1>
 
-<p align="center"><strong>让 AI 帮你定位内容，也让你随时回到原文。</strong><br>Together Reading</p>
+<p align="center"><strong>让 AI 帮你定位内容，也让你随时回到原文。</strong><br>Read Together</p>
 
-<p align="center"><a href="https://github.com/ChosenEcho/dsh-plugin-index">一起试试 · Together With Me</a> · <a href="https://chosenecho.github.io/dsh-plugin-index/index.json">在 Harness 中发现全部插件</a></p>
+<p align="center"><a href="https://github.com/ChosenEcho/dsh-plugin-index">一起试试 · Try Together</a> · <a href="https://chosenecho.github.io/dsh-plugin-index/index.json">在 Harness 中发现全部插件</a></p>
 
 ---
 
@@ -17,7 +17,7 @@ dsh-reading 是 Harness 的独立 PDF 阅读器。你可以打开工作区 PDF�
 在 DeepSeek Harness Web profile 中运行：
 
 ```sh
-dsh plugin --profile web add github:ChosenEcho/dsh-reading
+dsh plugin --profile web add github:ChosenEcho/read-together
 ```
 
 也可把仓库地址交给有本机 profile 访问权限的 AI 助手，要求先检查 Harness 与 Node.js 版本、确认 profile 路径、备份配置，再按官方流程安装，并在重启后确认插件加载。执行前查看计划修改的文件。升级前备份 profile。卸载运行 dsh plugin --profile web remove dsh-reading，不会删除工作区作品。

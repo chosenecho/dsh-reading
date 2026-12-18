@@ -36,6 +36,6 @@
     "node": ">=24",
     "dsh": ">=0.3.0-rc.3"
   },
-  "repository": "github:ChosenEcho/dsh-reading",
-  "homepage": "https://github.com/ChosenEcho/dsh-reading"
+  "repository": "github:ChosenEcho/read-together",
+  "homepage": "https://github.com/ChosenEcho/read-together"
 }
