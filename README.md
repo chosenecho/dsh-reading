@@ -12,7 +12,7 @@
 
 dsh-reading 是 Harness 的独立 PDF 阅读器。你可以打开工作区 PDF，按页阅读、搜索原文、高亮选区、添加批注并导出副本，也可以让 AI 根据页面内容进行讨论。
 
-[产品设计与行为规范](docs/product-design.md)记录行为边界与回归验收。[开发方案](docs/development-plan.md)说明实施顺序、数据保存和升级办法。下文介绍 0.2.0 的功能和使用方法。
+[产品设计与行为规范](docs/product-design.md)记录行为边界与回归验收。[开发方案](docs/development-plan.md)说明实施顺序、数据保存和升级办法。下文介绍 0.2.1 的功能和使用方法。
 
 ## 安装
 
