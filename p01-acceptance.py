@@ -107,8 +107,8 @@ def verify(page, report, out):
         goto(3); editor = page.get_by_role("textbox", name=re.compile("描述你想要构建"));
         if not editor.count(): editor = page.locator("[contenteditable=true]").last
         before = editor.evaluate("e=>e.value ?? e.innerText"); assert not before.strip(), "Expected empty synthetic composer"
-        button("引用当前页").click(); page.wait_for_function("""() => [...document.querySelectorAll('textarea,input,[contenteditable=true]')].some(e=>(e.value||e.innerText||'').includes('阅读引用') || (e.parentElement.innerText||'').includes('第 3 页'))""")
-        body = editor.locator("xpath=..").inner_text() + editor.evaluate("e=>e.value ?? e.innerText"); assert "阅读引用" in body or "第 3 页" in body; button("上一页").click(); assert "第 3 页" in editor.locator("xpath=..").inner_text() or '"pages":[3]' in editor.evaluate("e=>e.value ?? e.innerText")
+        button("引用当前页").click(); page.wait_for_function("""() => [...document.querySelectorAll('textarea,input,[contenteditable=true]')].some(e=>{const text=(e.value||e.innerText||'')+' '+(e.parentElement?.innerText||'');return text.includes('第 3 页') && !text.includes('阅读引用')})""")
+        body = editor.locator("xpath=..").inner_text() + editor.evaluate("e=>e.value ?? e.innerText"); assert "第 3 页" in body and "阅读引用" not in body and "{" not in body; button("上一页").click(); assert "第 3 页" in editor.locator("xpath=..").inner_text() and "阅读引用" not in editor.locator("xpath=..").inner_text()
     check("reference visible in unsent composer and frozen after navigation", reference)
     def narrow():
         constraint=page.add_style_tag(content=".rd{width:320px!important;max-width:320px!important;min-width:0!important}")

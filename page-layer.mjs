@@ -1,5 +1,6 @@
 import {colors} from './marks.mjs'
 import {normalized} from './search.mjs'
+import {selectionQuote} from './quote.mjs'
 
 const sorted=([a,b,c,d])=>[Math.min(a,c),Math.min(b,d),Math.max(a,c),Math.max(b,d)]
 const bounds=(v,r)=>sorted(v.convertToViewportRectangle(r))
@@ -103,7 +104,7 @@ export function makePanels(React,TextLayer){
   if(sel&&!s.draft){
    const [x,y,,b]=bounds(v,sel.rects.at(-1))
    const copy=()=>work(async()=>{if(sel.kind==='text')await navigator.clipboard.writeText(sel.text);else{const c=await cropPage(frame.doc,sel);const blob=await new Promise(r=>c.toBlob(r));await navigator.clipboard.write([new ClipboardItem({'image/png':blob})])}m.set({status:'已复制'})})
-   const quote=()=>work(()=>{const body='阅读引用 '+JSON.stringify({path:s.path,version:s.version,...sel})+(sel.kind==='area'?' 请用 reading_document region 按此区域取图。':'');if(!inputActions?.insertQuote?.(body,{body,label:'第 '+s.page+' 页选区',title:s.path}))throw Error('请切换到普通对话模式再引用。')})
+   const quote=()=>work(()=>{const {text,summary}=selectionQuote({path:s.path,version:s.version,selection:sel});if(!inputActions?.insertQuote?.(text,summary))throw Error('请切换到普通对话模式再引用。')})
    floating=h('div',{className:'rd-float',style:{left:Math.max(0,Math.min(x,v.width-350)),top:b+90<v.height?b+6:Math.max(0,y-88)}},
     swatches('',color=>{if(!busy)work(()=>m.run({action:'annotation_add',color},s))}),
     btn('批注',()=>m.set({panel:'marks',draft:{...sel,color:'none',note:''}})),btn('复制',copy),btn('引用',quote),btn('取消',()=>choose(null)))
