@@ -1,7 +1,7 @@
 {
   "icon": "./icons/icon.png",
   "name": "dsh-reading",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "private": false,
   "exports": {
@@ -23,7 +23,6 @@
     }
   },
   "dependencies": {
-    "pdf-lib": "1.17.1",
     "pdfjs-dist": "5.4.624"
   },
   "devDependencies": {
@@ -31,7 +30,7 @@
   },
   "scripts": {
     "build": "node build.mjs",
-    "test": "node --test *.test.mjs p01-tests.mjs"
+    "test": "node --test *.test.mjs"
   },
   "engines": {
     "node": ">=24",
@@ -48,14 +47,10 @@
     "core.mjs",
     "delivery.mjs",
     "navigation.mjs",
-    "search.mjs",
     "ui.mjs",
     "bundle.js",
     "pdf.worker.mjs",
     "PDFJS-LICENSE",
-    "library.mjs",
-    "export.mjs",
-    "marks.mjs",
     "page-layer.mjs",
     "docs"
   ]

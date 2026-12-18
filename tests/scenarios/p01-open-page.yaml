@@ -1,5 +1,5 @@
-id: reading-P01-open-page
-title: 一句话打开工作区 PDF 的指定页，再手动翻页
+﻿id: reading-P01-open-page
+title: 打开文字型 PDF 的指定页，再手动翻页
 plugins: [reading]
 covers: [P01]
 fixtures: [reading-demo.pdf]
@@ -8,17 +8,17 @@ steps:
     script:
       - {tool: reading_document, args: {action: open, path: reading-demo.pdf, page: 2}}
     expect:
-      system_counts: {"阅读协作": 1, "你是「一起试试」的智能伙伴": 0}
+      offered: [reading_document]
       tools:
         - {name: reading_document, args: {action: open, page: 2}}
       ui:
-        - {label: PDF 第 2 页}
+        - {role: img, name: PDF 第 2 页}
         - {role: textbox, name: 页码, value: 2}
       unchanged: [reading-demo.pdf]
   - do:
       - {click: {role: button, name: 上一页}}
     expect:
       ui:
-        - {label: PDF 第 1 页}
+        - {role: img, name: PDF 第 1 页}
         - {role: textbox, name: 页码, value: 1}
       unchanged: [reading-demo.pdf]

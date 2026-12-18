@@ -1,4 +1,4 @@
-import {relativeName,writePolicy} from './library.mjs'
+import {relativeName,writePolicy} from './core.mjs'
 import {randomUUID} from 'node:crypto'
 const BOOKMARK_FILE='.dsh-reading-bookmarks.json'
 function validPath(path){return typeof path==='string'&&path.toLowerCase().endsWith('.pdf')&&!path.replaceAll(String.fromCharCode(92),'/').split('/').includes('..')&&![...path].some(c=>c.charCodeAt(0)<32)}

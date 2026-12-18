@@ -1,7 +1,13 @@
-export function pagesFor(args,view,total) {
- const pages=args.pages ?? (args.page!==undefined?[args.page]:[view.page+(args.relative??0)])
- if(!Array.isArray(pages)||!pages.length||pages.length>4||pages.some(p=>!Number.isInteger(p)||p<1||p>total)) throw Error('请指定有效页码，每次最多 4 页。')
- return [...new Set(pages)].sort((a,b)=>a-b)
+const slash=p=>String(p).replaceAll(String.fromCharCode(92),'/')
+export function relativeName(root,target){
+ const base=slash(root.displayPath??root).replace(/[/]$/,'')+'/'
+ const full=slash(target.displayPath??target)
+ return full.startsWith(base)?full.slice(base.length):full
+}
+export function writePolicy(ctx,sid){
+ const service=ctx.get?.('sandboxPolicy');if(!service)return
+ const session=ctx.sessions.get(sid);if(!session)throw Error('会话不可用')
+ return service.resolve({session})
 }
 const maxPDFBytes=64*1024*1024
 
