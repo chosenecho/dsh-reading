@@ -41,6 +41,7 @@ export async function cropPage(doc,selection){
  return c
 }
 export const layerCSS=`
+canvas.hiddenCanvasElement{display:none!important}
 .rd-text,.rd-overlay{position:absolute;inset:0;overflow:clip;line-height:1;transform-origin:0 0}
 .rd-text{--min-font-size:1;--text-scale-factor:calc(var(--total-scale-factor)*var(--min-font-size));--min-font-size-inv:calc(1 / var(--min-font-size));user-select:text;text-align:left;text-size-adjust:none}
 .rd-text :is(span,br){position:absolute;white-space:pre;color:transparent;cursor:text;transform-origin:0 0;font-size:calc(var(--text-scale-factor)*var(--font-height,0));transform:rotate(var(--rotate,0deg)) scaleX(var(--scale-x,1)) scale(var(--min-font-size-inv))}
@@ -87,7 +88,7 @@ export function makePanels(React,TextLayer){
     try{const data=rangeData(sel.getRangeAt(0),root.current,v,s.page);sel.removeAllRanges();choose(data)}catch{}
    }
    document.addEventListener('pointerup',release);node.addEventListener('keyup',release)
-   return ()=>{cancelled=true;clearTimeout(timer);clear();layer?.cancel();m.textSelector=null;document.removeEventListener('pointerup',release);node.removeEventListener('keyup',release)}
+   return ()=>{cancelled=true;clearTimeout(timer);clear();layer?.cancel();m.textSelector=null;document.removeEventListener('pointerup',release);node.removeEventListener('keyup',release);queueMicrotask(()=>{try{TextLayer.cleanup()}catch{}})}
   },[frame,s.focusId])
   useEffect(()=>{
    const mark=s.activeMark||s.selection
