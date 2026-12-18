@@ -1,3 +1,11 @@
 node_modules/
 *.log
 deploy.tar
+
+# Generated screenshots and reports from earlier UI checks
+/*-preview.png
+/*-live.png
+/*-result.json
+/ui-*.png
+/preview.png
+/bookmark-fixed.png

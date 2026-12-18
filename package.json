@@ -37,5 +37,20 @@
     "dsh": ">=0.3.0-rc.3"
   },
   "repository": "github:ChosenEcho/read-together",
-  "homepage": "https://github.com/ChosenEcho/read-together"
+  "homepage": "https://github.com/ChosenEcho/read-together",
+  "files": [
+    "icons/icon.png",
+    "cordis.patch.yml",
+    "index.mjs",
+    "bookmarks.mjs",
+    "context.mjs",
+    "core.mjs",
+    "delivery.mjs",
+    "navigation.mjs",
+    "search.mjs",
+    "ui.mjs",
+    "bundle.js",
+    "pdf.worker.mjs",
+    "PDFJS-LICENSE"
+  ]
 }

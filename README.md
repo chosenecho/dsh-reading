@@ -28,6 +28,8 @@ dsh plugin --profile web add github:ChosenEcho/read-together
 - “找出桥改变人们相遇方式的内容，翻到那里并翻译。”
 - “给这一页加个书签，叫桥与相遇。”
 
+升级后请完整重启 Harness。通信中断时只做有限重试，持续断线仍可能超时。
+
 ## 主要能力
 
 - 打开不超过 64 MiB 的 PDF，翻页并调整缩放。
@@ -39,19 +41,13 @@ dsh plugin --profile web add github:ChosenEcho/read-together
 
 仅支持 PDF，不支持 EPUB、网页、密码 PDF 或跨设备位置同步。阅读器不对图片页执行 OCR。模型辅助阅读使用当前 Harness 会话。已在隔离 Web 环境测试渲染、翻页、书签和模型辅助阅读。
 
-所有插件包声明 DeepSeek Harness >=0.3.0-rc.3 和 Node.js >=24。桌面端与所有 Harness 版本的兼容性不由此声明保证。
+运行环境要求见 [package.json](package.json) 的 `engines`。桌面端兼容性需单独验证。
 
-## 构建与测试
+## 开发与复验
 
-```sh
-npm ci --ignore-scripts
-npm run build
-npm test
-```
+准备 Python 3，依次执行 `npm ci --ignore-scripts`、`npm run build` 和 `npm test`。提交更新后的 `bundle.js`、`pdf.worker.mjs` 和 `PDFJS-LICENSE`。复验文字页和扫描页时分别核对页码、书签、引用与原文。
 
-acceptance.md 中记录了详细交互和验收证据。PDF.js 与 worker 随包提供。
-
-离线测试和构建用于检查工程行为，不能单独证明所有模型、宿主版本或设备上的表现。
+按[统一测试约定](https://github.com/ChosenEcho/try-together/blob/main/docs/testing.md)准备环境后，在同级 `try-together` 仓库运行 `python -B testkit/tt.py test reading --level L2-L3`，复验[宿主场景](tests/scenarios/)。L3 使用剧本模型。
 
 ## 一起试试插件矩阵
 
@@ -60,11 +56,3 @@ acceptance.md 中记录了详细交互和验收证据。PDF.js 与 worker 随包
 ---
 
 MIT License · 许可证文本见 [LICENSE](LICENSE)。第三方许可信息见仓库中的对应文件。
-
-## 0.1.2
-
-Fix Desktop HTTP requests after the Host validates the application origin and strips Origin and Sec-Fetch-Site. Preserve Host authentication, custom request headers, POST-only access and explicit origin checks. Added HTTP regression coverage. Offline tests passed. Full Desktop UI workflow remains unverified.
-
-## 0.1.3
-
-领取请求和回传结果时支持有限重试，避免重复执行操作。升级后请完整重启 Harness，以便前后端同时生效。持续断线仍可能超时。
