@@ -12,7 +12,7 @@ source=source.replace("new URL('./pdf.worker.mjs',import.meta.url)",'new URL('+J
 const {apply}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'))
 test('desktop forwarded POST works and cross-site writes are rejected',async t=>{
  const routes=new Map()
- apply({on(){},effect:f=>f(),tools:{register(){},include(){}},systemPrompt:{context(){}},
+ apply({on(){},effect:f=>f(),tools:{register(){},include(){}},systemPrompt:{section(){},context(){}},
  workspaceFiles:{scopeOf:async()=>null},webServer:{register:r=>routes.set(r.path,r)}})
  const route=routes.get('/ka-reading');assert.equal(route.auth,'required')
  const server=createServer((req,res)=>route.handler(req,res))
@@ -31,7 +31,7 @@ test('desktop forwarded POST works and cross-site writes are rejected',async t=>
 
 test('lost poll, claim and ack responses do not lose or replay a reading operation',async t=>{
  let tool,handler
- apply({on(){},effect:f=>f(),tools:{register:x=>{tool=x}},systemPrompt:{context(){}},
+ apply({on(){},effect:f=>f(),tools:{register:x=>{tool=x}},systemPrompt:{section(){},context(){}},
   workspaceFiles:{scopeOf:async()=>true},webServer:{register:r=>{if(r.path==='/ka-reading')handler=r.handler}}})
  const sessionId='synthetic',controller=new AbortController()
  t.after(()=>controller.abort())

@@ -8,6 +8,7 @@ steps:
     script:
       - {tool: reading_document, args: {action: open, path: reading-demo.pdf, page: 2}}
     expect:
+      system_counts: {"阅读协作": 1, "你是「一起试试」的智能伙伴": 0}
       tools:
         - {name: reading_document, args: {action: open, page: 2}}
       ui:

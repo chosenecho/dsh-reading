@@ -1,7 +1,7 @@
 import {apply} from '/home/lab/.dsh/profiles/web/node_modules/dsh-reading/index.mjs'
 import assert from 'node:assert/strict'
 let contextText,tool;const routes=new Map(),events=new Map()
-const ctx={systemPrompt:{context:c=>{contextText=c.text}},on:(name,fn)=>events.set(name,fn),effect:fn=>fn(),tools:{register:t=>{tool=t}},webServer:{register:r=>routes.set(r.path,r)},workspaceFiles:{scopeOf:async()=>({workspaceRoot:'/work'})},attachments:{saveImage:async()=>({id:'test-image'})}}
+const ctx={systemPrompt:{section(){},context:c=>{contextText=c.text}},on:(name,fn)=>events.set(name,fn),effect:fn=>fn(),tools:{register:t=>{tool=t}},webServer:{register:r=>routes.set(r.path,r)},workspaceFiles:{scopeOf:async()=>({workspaceRoot:'/work'})},attachments:{saveImage:async()=>({id:'test-image'})}}
 apply(ctx)
 const session={id:'smoke'};const agent={session};const signal=new AbortController().signal
 async function post(data){let output;const req={method:'POST',headers:{'x-ka-reading':'1','sec-fetch-site':'same-origin',origin:'http://localhost',host:'localhost'},async *[Symbol.asyncIterator](){yield JSON.stringify(data)}};const res={setHeader(){},writeHead(){return this},end(s){output=JSON.parse(s)}};await routes.get('/ka-reading').handler(req,res);return output}
