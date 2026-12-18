@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
-import {listPDFs,pagesFor,readPDF} from './core.mjs'
+import {listPDFs,readPDF,relativeName,writePolicy} from './core.mjs'
 
 test('workspace picker lists metadata, sorts by modification time and distinguishes duplicate names',async()=>{
  const root={targetKey:'/work'},visited=[]
@@ -31,11 +31,51 @@ test('listing reports root failures and honours cancellation',async()=>{
  await assert.rejects(listPDFs(fs,'/work'),/unavailable/)
  await assert.rejects(listPDFs(fs,'/work','',AbortSignal.abort()),{name:'AbortError'})
 })
-test('turn current and previous',()=>{assert.deepEqual(pagesFor({}, {page:3},10),[3]);assert.deepEqual(pagesFor({relative:-1},{page:3},10),[2])})
-test('ordered pages',()=>assert.deepEqual(pagesFor({pages:[3,2,3]},{page:1},5),[2,3]))
-test('invalid pages',()=>{for(const pages of [[0],[6],[1.5],[],[1,2,3,4,5]])assert.throws(()=>pagesFor({pages},{page:1},5))})
-test('invalid paths',async()=>{const ctx={workspaceFiles:{scopeOf:async()=>({workspaceRoot:'/work'})}};for(const path of ['../secret.pdf','a.txt'])await assert.rejects(readPDF(ctx,'s',path))})
 
-test('explicit single page overrides current page and validates bounds',()=>{assert.deepEqual(pagesFor({page:3},{page:2},4),[3]);assert.deepEqual(pagesFor({page:2,pages:[1,3]},{page:4},4),[1,3]);assert.throws(()=>pagesFor({page:99},{page:2},4))})
+test('relativeName returns workspace-relative paths and normalizes separators',()=>{
+ assert.equal(relativeName('/work','/work/books/a.pdf'),'books/a.pdf')
+ assert.equal(relativeName({displayPath:'C:\\work'},{displayPath:'C:\\work\\books\\a.pdf'}),'books/a.pdf')
+ assert.equal(relativeName('/work/',{displayPath:'/work/a.pdf'}),'a.pdf')
+ assert.equal(relativeName('/work',{displayPath:'/elsewhere/a.pdf'}),'/elsewhere/a.pdf')
+})
 
-test('missing file returns clear error',async()=>{const ctx={workspaceFiles:{scopeOf:async()=>({workspaceRoot:'/work'})},fs:{resolve:async p=>p,contains:()=>true,stat:async()=>undefined}};await assert.rejects(readPDF(ctx,'s','missing.pdf'),/找不到 PDF/)});
+test('writePolicy resolves the session sandbox policy when present',()=>{
+ const session={id:'s'},policy={kind:'test'}
+ assert.equal(writePolicy({sessions:{get:()=>session}},'s'),undefined)
+ assert.equal(writePolicy({get:n=>n==='sandboxPolicy'?{resolve:x=>x.session===session?policy:null}:undefined,sessions:{get:id=>id==='s'?session:undefined}},'s'),policy)
+ assert.throws(()=>writePolicy({get:()=>({resolve(){}}),sessions:{get:()=>undefined}},'missing'),/会话不可用/)
+})
+
+function pdfFixture(entries){
+ const root={displayPath:'/work'},files=new Map(Object.entries(entries))
+ return {
+  resolve:async(p,o)=>{const full=o?.cwd?o.cwd+'/'+p:p;return full==='/work'?root:{displayPath:full}},
+  contains:(r,f)=>{const inWork=x=>{const p=String(x.displayPath??x);return p==='/work'||p.startsWith('/work/')};return inWork(r)&&inWork(f)},
+  stat:async f=>{const file=files.get(String(f.displayPath??f));return file&&{type:file.type??'file',version:file.version??'v1',size:file.size??Buffer.byteLength(file.bytes??'')}},
+  readBytes:async f=>Buffer.from(files.get(String(f.displayPath??f)).bytes)
+ }
+}
+
+test('readPDF returns base64 and version for a workspace PDF',async()=>{
+ const ctx={workspaceFiles:{scopeOf:async()=>({workspaceRoot:'/work'})},fs:pdfFixture({'/work/book.pdf':{bytes:Buffer.from('%PDF-1.7\nbody'),version:'v1'}})}
+ const out=await readPDF(ctx,'s','book.pdf')
+ assert.equal(out.version,'v1')
+ assert.equal(Buffer.from(out.data,'base64').toString(),'%PDF-1.7\nbody')
+})
+
+test('readPDF enforces the workspace boundary and the 64 MiB limit',async()=>{
+ const ctx={workspaceFiles:{scopeOf:async()=>({workspaceRoot:'/work'})},fs:pdfFixture({'/elsewhere/a.pdf':{bytes:Buffer.from('%PDF-1.7\n')},'/work/large.pdf':{bytes:Buffer.from('%PDF-1.7\n'),size:64*1024*1024+1}})}
+ for(const path of ['../secret.pdf','a.txt','/elsewhere/a.pdf','bad\u0000.pdf'])await assert.rejects(readPDF(ctx,'s',path),/PDF/)
+ await assert.rejects(readPDF(ctx,'s','large.pdf'),/64 MiB/)
+})
+
+test('readPDF rejects non-PDF bytes and files that change while reading',async()=>{
+ let reads=0
+ const fs=pdfFixture({'/work/bad.pdf':{bytes:Buffer.from('not a pdf')},'/work/book.pdf':{bytes:Buffer.from('%PDF-1.7\n')}})
+ const stat=fs.stat;fs.stat=async f=>{const out=await stat(f);if(String(f.displayPath).endsWith('book.pdf')){reads++;return {...out,version:reads===1?'v1':'v2'}}return out}
+ const ctx={workspaceFiles:{scopeOf:async()=>({workspaceRoot:'/work'})},fs}
+ await assert.rejects(readPDF(ctx,'s','bad.pdf'),/PDF 无效或读取时已变化/)
+ await assert.rejects(readPDF(ctx,'s','book.pdf'),/PDF 无效或读取时已变化/)
+})
+
+test('missing file returns clear error',async()=>{const ctx={workspaceFiles:{scopeOf:async()=>({workspaceRoot:'/work'})},fs:pdfFixture({})};await assert.rejects(readPDF(ctx,'s','missing.pdf'),/找不到 PDF/)});

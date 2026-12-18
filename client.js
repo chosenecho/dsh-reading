@@ -1,19 +1,15 @@
-import {cropPage} from './page-layer.mjs'
 import * as pdfjs from 'pdfjs-dist';
 import {createReaderModel} from './navigation.mjs';
-import {findPages} from './search.mjs';
 import {createReaderUI} from './ui.mjs';
 import {pollReader} from './delivery.mjs';
 pdfjs.GlobalWorkerOptions.workerSrc='/ka-reading-worker';
 window.__ModuleLoader__.load({id:'dsh-reading',factory(require){
-const {createElement:h,useEffect,useRef,useSyncExternalStore}=require('react'),models=new Map();
+const {createElement:h,useEffect,useSyncExternalStore}=require('react'),models=new Map();
 function model(sid){
  if(models.has(sid))return models.get(sid);
  const call=async(action,data={},signal)=>{const r=await fetch('/ka-reading',{signal,method:'POST',headers:{'Content-Type':'application/json','X-KA-Reading':'1'},body:JSON.stringify({sessionId:sid,action,...data})});if(!r.ok)throw Error('阅读连接失败');const v=await r.json();if(v.error)throw Error(v.error);return v};
- const load=async path=>{const v=await call('load',{path});const {data,...meta}=v;return {...meta,doc:await pdfjs.getDocument({data:Uint8Array.from(atob(v.data),c=>c.charCodeAt(0)),isEvalSupported:false}).promise,version:v.version}};
- const readPages=async(source,pages,check)=>{const images=[],texts=[];for(const n of pages){check();const p=await source.getPage(n);check();const b=p.getViewport({scale:1}),v=p.getViewport({scale:Math.min(2,1800/Math.max(b.width,b.height))}),c=document.createElement('canvas');try{c.width=Math.ceil(v.width);c.height=Math.ceil(v.height);await p.render({canvasContext:c.getContext('2d'),viewport:v}).promise;check();images.push({page:n,data:c.toDataURL('image/jpeg',.88).split(',')[1]});texts.push({page:n,text:(await p.getTextContent()).items.map(x=>x.str+' ').join('').slice(0,18000)});check()}finally{c.width=c.height=0}}return {images,texts}};
- const storage={getItem:key=>window.localStorage.getItem(key),setItem:(key,value)=>window.localStorage.setItem(key,value)};
- const m=createReaderModel({call,load,findPages,readPages,storage,key:'dsh-reading:'+sid});m.crop=async selection=>{const c=await cropPage(m.doc(),selection);return {images:[{page:selection.page,data:c.toDataURL('image/jpeg',.95).split(',')[1]}]}};models.set(sid,m);return m;
+ const load=async path=>{const v=await call('load',{path});const doc=await pdfjs.getDocument({data:Uint8Array.from(atob(v.data),c=>c.charCodeAt(0)),isEvalSupported:false}).promise;return {doc,version:v.version,path:v.path}};
+ const m=createReaderModel({call,load});models.set(sid,m);return m;
 }
 return {inject:['slots','sidebarRightTabs','sidebarRight'],apply(ctx){const key='dsh-reading',kind='reading',show=sid=>ctx.sidebarRight.openTabIn(sid,kind),slot=(name,attrs,body)=>ctx.effect(()=>ctx.slots.inject(name,()=>ctx.slots.register({name,...attrs},body)));
 const icon=({size=22,className})=>h('svg',{width:size,height:size,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.7,strokeLinecap:'round',strokeLinejoin:'round',className,'aria-hidden':true},h('path',{d:'M12 6c-2-2-5-2-9-1v14c4-1 7-1 9 1m0-14c2-2 5-2 9-1v14c-4-1-7-1-9 1m0-14v14'}));
@@ -36,7 +32,7 @@ function Entry({sessionId}){useEffect(()=>{
   }
   return result;
  })}catch{}finally{if(!stopped)timer=setTimeout(poll,650)}}
- void m.restore(reveal,active);void poll();return()=>{stopped=true;clearTimeout(timer);m.cancelOpen()};
+ void poll();return()=>{stopped=true;clearTimeout(timer);m.cancelOpen()};
 },[sessionId]);return null}
 
 const Body=createReaderUI(require('react'),model,show,pdfjs.TextLayer);

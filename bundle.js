@@ -1,593 +1,4 @@
 (() => {
-  // marks.mjs
-  var colors = { yellow: ["\u9EC4\u8272", "#ffd328"], green: ["\u7EFF\u8272", "#49dc78"], blue: ["\u84DD\u8272", "#47adff"], pink: ["\u7C89\u8272", "#ff75a5"], none: ["\u4EC5\u6279\u6CE8", "transparent"] };
-  var uid = () => Array.from(crypto.getRandomValues(new Uint32Array(4)), (v) => v.toString(16)).join("-");
-  function markActions(m) {
-    const undo = [], receipts = /* @__PURE__ */ new Map();
-    let exportController;
-    async function handle(a, turn, guard, jobId) {
-      const s = m.snapshot(), action = a.action, requestId = a.requestId || jobId || uid();
-      if (!s.total || !s.visible || turn.path && turn.path !== s.path || turn.version && turn.version !== s.version || a.path && a.path !== s.path) throw Error("\u8BF7\u5148\u6253\u5F00\u5E76\u6838\u5BF9\u76EE\u6807 PDF");
-      const base = { path: s.path, version: s.version, total: s.total, jobId, requestId };
-      function check() {
-        guard();
-        const now = m.snapshot();
-        if (s.docId !== now.docId || s.page !== now.page || s.viewRevision !== now.viewRevision || !now.visible) throw Error("\u9605\u8BFB\u4F4D\u7F6E\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u6838\u5BF9\u3002");
-      }
-      const refresh = async () => {
-        const data = await m.call("annotations", base);
-        check();
-        m.set(data);
-        return data.marks;
-      };
-      if (action === "annotation_list") {
-        const marks = await refresh(), filter = (a.query || "").toLowerCase();
-        return { path: s.path, related: s.related, marks: marks.filter((x) => (x.text + " " + x.note).toLowerCase().includes(filter) && (!a.color || a.color === x.color)) };
-      }
-      if (action === "annotation_import") {
-        const result2 = await m.call("import_marks", { ...base, from: a.id, revision: s.revision });
-        check();
-        m.set({ ...result2, status: "\u5DF2\u590D\u5236\u65E7\u6279\u6CE8" });
-        return { count: result2.marks.length };
-      }
-      if (action === "annotation_open") {
-        const mark = (await refresh()).find((x) => x.id === a.id);
-        if (!mark) throw Error("\u627E\u4E0D\u5230\u6307\u5B9A\u7684\u6279\u6CE8");
-        await m.locate(mark.page, { notice: "\u5DF2\u5B9A\u4F4D\u5230\u6279\u6CE8", focusMark: mark });
-        if (m.snapshot().activeMark === mark) m.set({ panel: "marks" });
-        return { path: s.path, mark };
-      }
-      if (action === "export_status") {
-        const result2 = receipts.get(requestId) || await m.call("export_status", base);
-        check();
-        m.set({ receipt: result2.output ? result2 : null, status: result2.status });
-        return result2;
-      }
-      if (action === "export") {
-        if (s.draft) throw Error("\u8BF7\u5148\u4FDD\u5B58\u6216\u53D6\u6D88\u6B63\u5728\u7F16\u8F91\u7684\u6279\u6CE8\u3002");
-        if (exportController) throw Error("\u6B63\u5728\u5BFC\u51FA\uFF0C\u8BF7\u7A0D\u5019");
-        exportController = new AbortController();
-        m.set({ exporting: true, exportRequest: null, status: "\u6B63\u5728\u5BFC\u51FA\u2026", receipt: null });
-        try {
-          const result2 = await m.call("export", { ...base, revision: s.revision }, exportController.signal);
-          receipts.set(requestId, result2);
-          check();
-          m.set({ receipt: result2, status: result2.status + " \xB7 " + result2.output + (result2.size > 64 * 1024 * 1024 ? " \xB7 \u8D85\u8FC7\u9605\u8BFB\u5668 64 MiB \u9650\u5236" : "") });
-          return result2;
-        } catch (e) {
-          if (m.snapshot().docId === s.docId) m.set({ status: "\u8BF7\u6838\u5BF9\u5DE5\u4F5C\u533A\u526F\u672C", exportRequest: requestId });
-          throw e;
-        } finally {
-          exportController = null;
-          m.set({ exporting: false });
-        }
-      }
-      const selection = async () => {
-        if (a.page && a.page !== s.page) throw Error("\u8BF7\u5148\u5C55\u793A\u76EE\u6807\u9875\u518D\u6807\u8BB0\u3002");
-        if (a.query) {
-          for (let i = 0; i < 50 && !m.textSelector; i++) {
-            await new Promise((r) => setTimeout(r, 60));
-            check();
-          }
-          if (!m.textSelector) throw Error("\u7B49\u5F85\u9875\u9762\u6E32\u67D3\uFF0C\u7A0D\u540E\u91CD\u8BD5\u3002");
-          return m.textSelector(a.query);
-        }
-        if (a.rects) {
-          const p = await m.doc().getPage(s.page);
-          check();
-          const [x, y, r, t] = p.view;
-          if (a.rects.length !== 1 || a.rects.some((v) => v.length !== 4 || !v.every(Number.isFinite) || v[0] < x || v[1] < y || v[2] > r || v[3] > t || v[2] <= v[0] || v[3] <= v[1])) throw Error("\u8BF7\u5728\u9875\u9762\u5185\u6846\u9009\u4E00\u4E2A\u6709\u6548\u533A\u57DF");
-          return { kind: "area", page: s.page, rects: a.rects, text: "" };
-        }
-        if (!s.selection || s.selection.page !== s.page) throw Error("\u8BF7\u6307\u5B9A\u539F\u6587\u6216\u5148\u9009\u62E9\u4E00\u4E2A\u533A\u57DF\u3002");
-        return s.selection;
-      };
-      if (action === "select") {
-        const chosen = await selection();
-        check();
-        await m.select(chosen);
-        return { path: s.path, selection: chosen };
-      }
-      if (action === "region") {
-        const chosen = await selection();
-        check();
-        const { images } = await m.crop(chosen);
-        check();
-        return { path: s.path, page: s.page, images };
-      }
-      if (jobId && s.draft) throw Error("\u7528\u6237\u6B63\u5728\u7F16\u8F91\u6279\u6CE8\uFF0C\u8BF7\u5148\u4FDD\u5B58\u6216\u53D6\u6D88\u3002");
-      const change = undo.findLast((x) => x.docId === s.docId);
-      let edit;
-      if (action === "undo") {
-        if (!change) throw Error("\u6CA1\u6709\u53EF\u4EE5\u64A4\u9500\u7684\u6807\u8BB0");
-        edit = { op: "undo", id: change.id, undoId: change.requestId };
-      } else if (action === "annotation_add") {
-        const chosen = s.draft && !s.draft.id ? s.draft : await selection();
-        check();
-        edit = { kind: chosen.kind, rects: chosen.rects, text: chosen.text, page: chosen.page, op: "add", color: a.color ?? "yellow", note: a.note, author: jobId ? "assistant" : "user" };
-      } else if (["annotation_update", "annotation_remove"].includes(action)) {
-        edit = { op: action.slice(11), id: a.id, rev: a.rev, color: a.color, note: a.note };
-      } else throw Error("\u4E0D\u652F\u6301\u7684\u6807\u8BB0\u64CD\u4F5C");
-      check();
-      let result;
-      try {
-        result = await m.call("mark", { ...base, ...edit });
-      } catch (error) {
-        if (!jobId && /连接失败|Failed to fetch|NetworkError/.test(error.message)) result = await m.call("mark", { ...base, ...edit });
-        else throw error;
-      }
-      if (action === "undo") undo.splice(undo.indexOf(change), 1);
-      else {
-        undo.push({ ...result.change, docId: s.docId });
-        if (undo.length > 40) undo.shift();
-      }
-      if (m.snapshot().docId === s.docId && m.snapshot().revision <= result.revision) {
-        m.set({ marks: result.marks, revision: result.revision, canUndo: undo.some((x) => x.docId === s.docId) });
-        if (m.snapshot().selection === s.selection && m.snapshot().draft === s.draft && m.snapshot().viewRevision === s.viewRevision) {
-          m.set({ draft: null, activeMark: null, status: action === "undo" ? "\u5DF2\u64A4\u9500" : "\u6807\u8BB0\u5DF2\u4FDD\u5B58" });
-          await m.select(null);
-        }
-      }
-      return { id: result.change.id, revision: result.revision, mark: result.marks.find((x) => x.id === result.change.id), saved: true };
-    }
-    return { handle, cancelExport: () => exportController?.abort(), hasUndo: (id) => undo.some((x) => x.docId === id) };
-  }
-
-  // search.mjs
-  var cache = /* @__PURE__ */ new WeakMap();
-  var normalized = (s) => s.normalize("NFKC").toLowerCase().replace(/-\s*\n\s*/gu, "").replace(/\s+/gu, "");
-  function rankPages(pages, query) {
-    if (typeof query !== "string" || !query.trim() || query.length > 500) throw Error("\u8BF7\u63D0\u4F9B\u4E0D\u8D85\u8FC7 500 \u5B57\u7684\u641C\u7D22\u5173\u952E\u8BCD\u3002");
-    const terms = [...new Set(query.normalize("NFKC").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])];
-    if (!terms.length) throw Error("\u8BF7\u63D0\u4F9B\u641C\u7D22\u5173\u952E\u8BCD\u3002");
-    return pages.flatMap(({ page, text }) => {
-      const lower = normalized(text), matched = terms.filter((t) => lower.includes(t));
-      if (!matched.length) return [];
-      const exact = normalized(query), term = lower.includes(exact) ? exact : matched[0];
-      const hits = [], offsets = [];
-      for (const part of text.matchAll(/-\s*\n\s*|./gsu)) {
-        const n = normalized(part[0]).length;
-        for (let i = 0; i < n; i++) offsets.push(part.index);
-      }
-      for (let at = lower.indexOf(term); at >= 0; at = lower.indexOf(term, at + term.length)) {
-        const start = Math.max(0, (offsets[at] ?? at) - 60), occurrence = hits.length;
-        hits.push({ page, hitId: page + "-" + occurrence, occurrence, term, score: matched.length / terms.length, matched, snippet: text.slice(start, start + 300) });
-      }
-      return hits;
-    }).sort((a, b) => b.score - a.score || a.page - b.page);
-  }
-  async function extract(doc, page) {
-    let memo = cache.get(doc);
-    if (!memo) cache.set(doc, memo = /* @__PURE__ */ new Map());
-    if (memo.has(page)) return memo.get(page);
-    const p = await doc.getPage(page), content = await p.getTextContent();
-    const text = content.items.map((x) => (x.str || "") + (x.hasEOL ? "\n" : " ")).join("");
-    if (memo.size >= 128) memo.delete(memo.keys().next().value);
-    if (text.length <= 1e5) memo.set(page, text);
-    return text;
-  }
-  async function findPages(doc, query, { isCancelled = () => false, stopped = () => false, progress = () => {
-  }, prior, range = [1, doc.numPages], center = 1, budget = 12e3 } = {}) {
-    rankPages([], query);
-    const [first, last] = range;
-    if (![first, last].every(Number.isInteger) || first < 1 || last > doc.numPages || first > last) throw Error("\u8BF7\u6307\u5B9A\u6709\u6548\u67E5\u627E\u8303\u56F4");
-    const order = Array.from({ length: last - first + 1 }, (_, i) => i + first).sort((a, b) => Math.abs(a - center) - Math.abs(b - center));
-    const start = Date.now(), r = prior ? { ...prior, candidates: [...prior.candidates], failed: [...prior.failed], empty: [...prior.empty] } : { query, range, center, total: doc.numPages, searchedPages: 0, candidates: [], empty: [], failed: [], textLayer: false, method: "keyword" };
-    const check = () => {
-      if (isCancelled()) throw Error("\u641C\u7D22\u5DF2\u53D6\u6D88");
-    };
-    const snapshot = () => ({ ...r, candidates: [...r.candidates].sort((a, b) => b.score - a.score || a.page - b.page), finished: r.searchedPages === order.length, complete: r.searchedPages === doc.numPages && !r.failed.length && !r.empty.length });
-    for (let i = r.searchedPages; i < order.length; i++) {
-      check();
-      if (stopped() || Date.now() - start >= budget) break;
-      const page = order[i];
-      try {
-        const text = await extract(doc, page);
-        check();
-        if (!text.trim()) r.empty.push(page);
-        else {
-          r.textLayer = true;
-          for (const hit of rankPages([{ page, text }], query)) r.candidates.push(hit);
-        }
-      } catch {
-        check();
-        r.failed.push(page);
-      }
-      r.searchedPages++;
-      if (i === 0 || i % 10 === 9) {
-        progress(snapshot());
-        await new Promise((resolve) => setTimeout(resolve, 0));
-      }
-    }
-    check();
-    return snapshot();
-  }
-
-  // quote.mjs
-  var EXCERPT_LIMIT = 80;
-  var oneLine = (value) => String(value ?? "").replace(/\s+/gu, " ").trim();
-  function fileName(path) {
-    const value = String(path ?? "");
-    return value.split(/[\\/]/u).pop() || value;
-  }
-  function excerpt(text, limit = EXCERPT_LIMIT) {
-    const chars = Array.from(oneLine(text));
-    if (chars.length <= limit) return chars.join("");
-    return chars.slice(0, Math.max(1, limit)).join("").trimEnd() + "\u2026";
-  }
-  function pageRange(pages) {
-    const sorted2 = [...new Set(pages)].sort((a, b) => a - b);
-    const parts = [];
-    for (let i = 0; i < sorted2.length; i++) {
-      const start = sorted2[i];
-      let end = start;
-      while (i + 1 < sorted2.length && sorted2[i + 1] === end + 1) end = sorted2[++i];
-      parts.push(end > start ? start + "\u2013" + end : String(start));
-    }
-    return parts.join("\u3001");
-  }
-  function selectionQuote({ path, version: version2, selection }) {
-    const page = selection.page;
-    const title = String(path ?? "");
-    const name = fileName(title);
-    if (selection.kind === "area") {
-      const body = "\u7B2C " + page + " \u9875\u7684\u6846\u9009\u533A\u57DF";
-      return {
-        text: [
-          body,
-          "\u2014\u2014 " + name,
-          JSON.stringify({ path, version: version2, ...selection }),
-          "\u8BF7\u7528 reading_document region \u6309\u6B64\u533A\u57DF\u53D6\u56FE\u3002"
-        ].join("\n"),
-        summary: { label: "", title, detail: "\u7B2C " + page + " \u9875 \xB7 \u533A\u57DF\u9009\u533A", body }
-      };
-    }
-    const shown = excerpt(selection.text) || "\u7B2C " + page + " \u9875\u7684\u6587\u5B57\u9009\u533A";
-    return {
-      text: [
-        shown,
-        "\u2014\u2014 \u7B2C " + page + " \u9875 \xB7 " + name,
-        JSON.stringify({ path, version: version2, ...selection })
-      ].join("\n"),
-      summary: { label: "", title, detail: "\u7B2C " + page + " \u9875 \xB7 \u6587\u5B57\u9009\u533A", body: shown }
-    };
-  }
-  function pagesQuote({ path, version: version2, pages }) {
-    const title = String(path ?? "");
-    const range = pageRange(pages);
-    const body = "\u300A" + fileName(title) + "\u300B\u7B2C " + range + " \u9875";
-    return {
-      text: [
-        body,
-        JSON.stringify({ path, version: version2, pages }),
-        "\u8BF7\u4EE5\u8FD9\u4E9B\u6587\u4EF6\u9875\u5E8F\u4E3A\u51C6\uFF0C\u4F7F\u7528 reading_document pages \u83B7\u53D6\u539F\u6587\u540E\u56DE\u7B54\u3002"
-      ].join("\n"),
-      summary: { label: "", title, detail: "\u7B2C " + range + " \u9875 \xB7 \u6574\u9875\u5F15\u7528", body }
-    };
-  }
-
-  // page-layer.mjs
-  var sorted = ([a, b, c, d]) => [Math.min(a, c), Math.min(b, d), Math.max(a, c), Math.max(b, d)];
-  var bounds = (v, r) => sorted(v.convertToViewportRectangle(r));
-  var style = ([x, y, u, w]) => ({ left: x, top: y, width: u - x, height: w - y });
-  var pdfBox = (v, [x, y, u, w]) => sorted([...v.convertToPdfPoint(x, y), ...v.convertToPdfPoint(u, w)]);
-  function mergeRects(rects, vertical = false) {
-    const bands = [];
-    const ordered = rects.map((r) => [r[0], r[1], r[2], r[3]]).sort((a, b) => vertical ? a[1] - b[1] || a[0] - b[0] : a[0] - b[0] || a[1] - b[1]);
-    for (const r of ordered) {
-      let best = null, score = 0;
-      for (const band of bands) {
-        const thickness = vertical ? Math.min(r[2] - r[0], band[2] - band[0]) : Math.min(r[3] - r[1], band[3] - band[1]);
-        const overlap = vertical ? Math.min(r[2], band[2]) - Math.max(r[0], band[0]) : Math.min(r[3], band[3]) - Math.max(r[1], band[1]);
-        const gap = vertical ? r[1] - band[3] : r[0] - band[2];
-        if (overlap >= thickness * 0.55 && gap <= Math.max(2, thickness * 0.38) && overlap / thickness > score) {
-          best = band;
-          score = overlap / thickness;
-        }
-      }
-      if (!best) {
-        bands.push(r);
-        continue;
-      }
-      best[0] = Math.min(best[0], r[0]);
-      best[1] = Math.min(best[1], r[1]);
-      best[2] = Math.max(best[2], r[2]);
-      best[3] = Math.max(best[3], r[3]);
-    }
-    return bands;
-  }
-  function trimRange(range, node) {
-    const trimmed = range.cloneRange(), parts = [], walk = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
-    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
-      if (!n.data || !trimmed.intersectsNode(n)) continue;
-      let a = n === trimmed.startContainer ? trimmed.startOffset : 0, b = n === trimmed.endContainer ? trimmed.endOffset : n.data.length;
-      if (a < b) parts.push({ n, a, b });
-    }
-    let first = 0, last = parts.length - 1;
-    for (; first <= last; first++) {
-      const p = parts[first], text = p.n.data.slice(p.a, p.b), at = text.search(/\S/);
-      if (at >= 0) {
-        p.a += at;
-        break;
-      }
-    }
-    if (first > last) return null;
-    for (; last >= first; last--) {
-      const p = parts[last], text = p.n.data.slice(p.a, p.b), at = text.trimEnd().length;
-      if (at > 0) {
-        p.b = p.a + at;
-        break;
-      }
-    }
-    trimmed.setStart(parts[first].n, parts[first].a);
-    trimmed.setEnd(parts[last].n, parts[last].b);
-    return trimmed;
-  }
-  function rangeData(range, node, viewport, page) {
-    const origin = node.getBoundingClientRect();
-    const trimmed = trimRange(range, node), text = trimmed?.toString().trim();
-    if (!trimmed || !text) throw Error("\u65E0\u6CD5\u53EF\u9760\u5B9A\u4F4D\u539F\u53E5\uFF0C\u8BF7\u6539\u7528\u6846\u9009\u3002");
-    const boxes = Array.from(trimmed.getClientRects()).filter((r) => r.width > 0.2 && r.height > 0.2).map((r) => [r.left - origin.left, r.top - origin.top, r.right - origin.left, r.bottom - origin.top]);
-    const rects = mergeRects(boxes, viewport.rotation % 180 !== 0).map((r) => pdfBox(viewport, r));
-    if (!rects.length) throw Error("\u65E0\u6CD5\u53EF\u9760\u5B9A\u4F4D\u539F\u53E5\uFF0C\u8BF7\u6539\u7528\u6846\u9009\u3002");
-    return { kind: "text", text, rects, page };
-  }
-  function locateText(node, viewport, page, query, occurrence) {
-    const needle = normalized(query), map = [];
-    let text = "";
-    for (const span of node.querySelectorAll("span")) {
-      const n = span.firstChild;
-      if (n?.nodeType !== 3) continue;
-      for (let i2 = 0; i2 < n.length; i2++) {
-        const c = normalized(n.data[i2]);
-        text += c;
-        for (let j = 0; j < c.length; j++) map.push([n, i2]);
-      }
-    }
-    let at = text.indexOf(needle);
-    for (let i2 = 0; i2 < occurrence && at >= 0; i2++) at = text.indexOf(needle, at + needle.length);
-    if (!needle || at < 0) throw Error("\u672A\u7CBE\u786E\u5339\u914D\u539F\u6587\uFF0C\u8BF7\u6838\u5BF9\u6216\u6846\u9009\u3002");
-    if (occurrence == null && text.indexOf(needle, at + 1) >= 0) throw Error("\u672C\u9875\u6709\u591A\u5904\u5339\u914D\uFF0C\u8BF7\u63D0\u4F9B\u66F4\u957F\u7684\u539F\u53E5\u3002");
-    const range = document.createRange(), [last, i] = map[at + needle.length - 1];
-    range.setStart(...map[at]);
-    range.setEnd(last, i + 1);
-    return rangeData(range, node, viewport, page);
-  }
-  async function cropPage(doc, selection) {
-    const p = await doc.getPage(selection.page), base = p.getViewport({ scale: 1 });
-    const rects = selection.rects.map((r) => bounds(base, r));
-    const x = Math.max(0, Math.min(...rects.map((r) => r[0]))), y = Math.max(0, Math.min(...rects.map((r) => r[1])));
-    const w = Math.min(base.width, Math.max(...rects.map((r) => r[2]))) - x, h = Math.min(base.height, Math.max(...rects.map((r) => r[3]))) - y;
-    if (w <= 0 || h <= 0) throw Error("\u9009\u533A\u8D85\u51FA\u9875\u9762\u3002");
-    const scale = Math.min(3, 1800 / Math.max(w, h)), c = document.createElement("canvas");
-    c.width = Math.ceil(w * scale);
-    c.height = Math.ceil(h * scale);
-    const context = c.getContext("2d");
-    context.beginPath();
-    for (const [l, t, r, b] of rects) context.rect((l - x) * scale, (t - y) * scale, (r - l) * scale, (b - t) * scale);
-    context.clip();
-    await p.render({ canvasContext: context, viewport: p.getViewport({ scale, offsetX: -x * scale, offsetY: -y * scale }) }).promise;
-    return c;
-  }
-  var layerCSS = `
-canvas.hiddenCanvasElement{display:none!important}
-.rd-text,.rd-overlay{position:absolute;inset:0;overflow:clip;line-height:1;transform-origin:0 0}
-.rd-text{--min-font-size:1;--text-scale-factor:calc(var(--total-scale-factor)*var(--min-font-size));--min-font-size-inv:calc(1 / var(--min-font-size));user-select:text;text-align:left;text-size-adjust:none}
-.rd-text :is(span,br){position:absolute;white-space:pre;color:transparent;cursor:text;transform-origin:0 0;font-size:calc(var(--text-scale-factor)*var(--font-height,0));transform:rotate(var(--rotate,0deg)) scaleX(var(--scale-x,1)) scale(var(--min-font-size-inv))}
-.rd-text ::selection{background:#3b82f64d;color:transparent}
-.rd-text[data-main-rotation='90']{transform:rotate(90deg) translateY(-100%)}.rd-text[data-main-rotation='180']{transform:rotate(180deg) translate(-100%,-100%)}.rd-text[data-main-rotation='270']{transform:rotate(270deg) translateX(-100%)}
-.rd-overlay,.rd-hit{pointer-events:none}.rd-overlay.rd-boxing{touch-action:none;pointer-events:auto;cursor:crosshair;user-select:none}
-.rd-overlay i{position:absolute;display:block;opacity:.38;mix-blend-mode:multiply}.rd-overlay i.rd-selection{opacity:1;border-radius:3px;background:#3b82f64d}.rd-overlay i.rd-active{opacity:.72;border-radius:3px;outline:2px solid #1268de;outline-offset:1px}.rd-overlay i.rd-preview{opacity:1;mix-blend-mode:normal;border-radius:3px;background:#3b82f61f;outline:2px solid #1268de;outline-offset:-1px}
-.rd .rd-pin{position:absolute;pointer-events:auto;min-width:18px;min-height:18px;height:18px;padding:0 2px;color:#171718!important;background:#fff4ac!important;border:1px solid #765a17!important;font-size:12px!important}
-.rd .rd-float{position:absolute;z-index:2;display:flex;align-items:center;gap:2px;flex-wrap:wrap;padding:5px;max-width:100%;border:1px solid var(--line);background:var(--bg);box-shadow:var(--shadow);border-radius:12px}
-.rd .rd-swatch{padding:3px;min-width:26px;min-height:28px}.rd-swatch i{width:16px;height:16px;border-radius:50%;border:1px solid #8885}.rd-swatch[aria-pressed=true] i{outline:1px solid currentColor;outline-offset:2px}
-.rd-marks{display:grid;gap:8px}.rd-marks img{max-width:100%;max-height:96px;object-fit:contain}.rd-marks .rd-row{flex-wrap:wrap}.rd-marks p{white-space:pre-wrap;margin:4px 0}.rd-marks .rd-result{padding:8px}.rd-marks .rd-result[aria-current],.rd-marks .rd-result:hover{background:var(--hover)}.rd-foot button{white-space:normal}
-`;
-  function makePanels(React, TextLayer2) {
-    const { createElement: h, useRef, useState, useEffect } = React;
-    const btn = (title, onClick, extra = {}) => h("button", { type: "button", title, onClick, ...extra }, title);
-    const swatches = (color, choose) => Object.entries(colors).slice(0, 4).map(([id, [name, bg]]) => h("button", { key: id, type: "button", title: name + "\u9AD8\u4EAE", "aria-label": name + "\u9AD8\u4EAE", "aria-pressed": color === id, className: "rd-swatch", onClick: () => choose(id) }, h("i", { style: { background: bg } })));
-    function Layer({ m, s, frame, work, inputActions, busy }) {
-      const root = useRef(), text = useRef(), drag = useRef(), [preview, setPreview] = useState(null), v = frame.view;
-      const choose = (data) => work(() => m.select(data));
-      useEffect(() => {
-        let cancelled = false, layer, timer, clear = () => {
-        };
-        const node = text.current;
-        node.replaceChildren();
-        node.style.setProperty("--total-scale-factor", String(v.scale * v.userUnit || v.scale));
-        async function render() {
-          const content = await frame.pdfPage.getTextContent();
-          if (cancelled) return;
-          layer = new TextLayer2({ textContentSource: content, container: node, viewport: v });
-          await layer.render();
-          if (cancelled) return;
-          m.textSelector = (query) => locateText(root.current, v, s.page, query);
-          if (s.focusQuery) {
-            try {
-              const hit = locateText(root.current, v, s.page, s.focusQuery, s.occurrence ?? 0);
-              const el = root.current.closest(".rd-paper"), [x, y] = bounds(v, hit.rects[0]);
-              el.scrollTop = Math.max(0, y - el.clientHeight * 0.32);
-              el.scrollLeft = Math.max(0, x - 40);
-              const highlights = hit.rects.map((r) => {
-                const item = document.createElement("div");
-                item.className = "rd-hit";
-                for (const [k, val] of Object.entries(style(bounds(v, r)))) item.style[k] = val + "px";
-                root.current.append(item);
-                return item;
-              });
-              clear = () => highlights.forEach((item) => item.remove());
-              timer = setTimeout(clear, 4e3);
-            } catch {
-              m.set({ status: "\u5DF2\u5230\u76EE\u6807\u9875\uFF0C\u65E0\u6CD5\u7CBE\u786E\u5B9A\u4F4D\u6587\u5B57\u3002" });
-            }
-          }
-        }
-        render().catch(() => {
-          if (!cancelled) m.set({ status: "\u6587\u5B57\u5C42\u4E0D\u53EF\u7528\uFF0C\u4ECD\u53EF\u6846\u9009\u3002" });
-        });
-        const release = () => {
-          const sel2 = window.getSelection();
-          if (!sel2?.rangeCount || sel2.isCollapsed || !node.contains(sel2.anchorNode) || !node.contains(sel2.focusNode)) return;
-          try {
-            const data = rangeData(sel2.getRangeAt(0), root.current, v, s.page);
-            sel2.removeAllRanges();
-            choose(data);
-          } catch {
-          }
-        };
-        document.addEventListener("pointerup", release);
-        node.addEventListener("keyup", release);
-        return () => {
-          cancelled = true;
-          clearTimeout(timer);
-          clear();
-          layer?.cancel();
-          m.textSelector = null;
-          document.removeEventListener("pointerup", release);
-          node.removeEventListener("keyup", release);
-          queueMicrotask(() => {
-            try {
-              TextLayer2.cleanup();
-            } catch {
-            }
-          });
-        };
-      }, [frame, s.focusId]);
-      useEffect(() => {
-        const mark = s.activeMark || s.selection;
-        if (mark) {
-          const [x, y] = bounds(v, mark.rects[0]), el = root.current.closest(".rd-paper");
-          if (s.activeMark || y < el.scrollTop || y > el.scrollTop + el.clientHeight - 100) {
-            el.scrollTop = Math.max(0, y - el.clientHeight * 0.32);
-            el.scrollLeft = Math.max(0, x - 40);
-          }
-        }
-      }, [s.activeMark, s.selection, frame]);
-      useEffect(() => {
-        if (!s.selection || s.draft || s.boxMode) return;
-        const dismiss = (e) => {
-          if (e.button !== 0 || !e.target?.closest || e.target.closest(".rd-float,.rd-pin")) return;
-          void choose(null);
-        };
-        document.addEventListener("pointerdown", dismiss, true);
-        return () => document.removeEventListener("pointerdown", dismiss, true);
-      }, [s.selection, s.draft, s.boxMode]);
-      const point = (e) => {
-        const b = root.current.getBoundingClientRect();
-        return [Math.min(v.width, Math.max(0, e.clientX - b.left)), Math.min(v.height, Math.max(0, e.clientY - b.top))];
-      };
-      const area = { className: "rd-overlay" + (s.boxMode ? " rd-boxing" : ""), onPointerDown: (e) => {
-        if (!s.boxMode || e.button !== 0) return;
-        e.currentTarget.setPointerCapture(e.pointerId);
-        drag.current = point(e);
-      }, onPointerMove: (e) => {
-        if (drag.current) setPreview(sorted([...drag.current, ...point(e)]));
-      }, onPointerCancel: () => {
-        drag.current = null;
-        setPreview(null);
-      }, onPointerUp: (e) => {
-        if (!s.boxMode || !drag.current) return;
-        const r = sorted([...drag.current, ...point(e)]);
-        drag.current = null;
-        setPreview(null);
-        if (r[2] - r[0] > 3 && r[3] - r[1] > 3) choose({ page: s.page, kind: "area", rects: [pdfBox(v, r)], text: "" });
-      } };
-      const sel = s.selection;
-      let floating;
-      if (sel && !s.draft) {
-        const [x, y, , b] = bounds(v, sel.rects.at(-1));
-        const copy = () => work(async () => {
-          if (sel.kind === "text") await navigator.clipboard.writeText(sel.text);
-          else {
-            const c = await cropPage(frame.doc, sel);
-            const blob = await new Promise((r) => c.toBlob(r));
-            await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
-          }
-          m.set({ status: "\u5DF2\u590D\u5236" });
-        });
-        const quote = () => work(() => {
-          const { text: text2, summary } = selectionQuote({ path: s.path, version: s.version, selection: sel });
-          if (!inputActions?.insertQuote?.(text2, summary)) throw Error("\u8BF7\u5207\u6362\u5230\u666E\u901A\u5BF9\u8BDD\u6A21\u5F0F\u518D\u5F15\u7528\u3002");
-        });
-        floating = h(
-          "div",
-          { className: "rd-float", style: { left: Math.max(0, Math.min(x, v.width - 350)), top: b + 90 < v.height ? b + 6 : Math.max(0, y - 88) } },
-          swatches("", (color) => {
-            if (!busy) work(() => m.run({ action: "annotation_add", color }, s));
-          }),
-          btn("\u6279\u6CE8", () => m.set({ panel: "marks", draft: { ...sel, color: "none", note: "" } })),
-          btn("\u590D\u5236", copy),
-          btn("\u5F15\u7528", quote),
-          btn("\u53D6\u6D88", () => choose(null))
-        );
-      }
-      return h("div", { ref: root, style: { position: "absolute", inset: 0 } }, h("div", { className: "rd-text", ref: text }), h(
-        "div",
-        area,
-        s.marks.filter((x) => x.page === s.page).map((mark) => {
-          const [x, y] = bounds(v, mark.rects[0]);
-          return h(React.Fragment, { key: mark.id }, mark.rects.map((r, i) => h("i", { key: i, className: s.activeMark?.id === mark.id ? "rd-active" : "", style: { ...style(bounds(v, r)), background: colors[mark.color][1] } })), !s.draft && !s.boxMode && btn("\u270E", () => m.set({ panel: "marks", activeMark: mark, draft: mark }), { className: "rd-pin", title: mark.note || "\u7F16\u8F91\u9AD8\u4EAE", "aria-label": "\u7F16\u8F91\u6807\u8BB0 " + (mark.note || mark.text).slice(0, 30), style: { left: Math.max(0, x - 20), top: Math.max(0, y - 3) } }));
-        }),
-        sel?.rects.map((r, i) => h("i", { key: i, className: "rd-selection", style: style(bounds(v, r)) })),
-        preview && h("i", { className: "rd-preview", style: style(preview) })
-      ), floating);
-    }
-    function Thumb({ doc, item }) {
-      const ref = useRef();
-      useEffect(() => {
-        const node = ref.current, observer = new IntersectionObserver((entries) => {
-          if (entries.some((e) => e.isIntersecting)) {
-            observer.disconnect();
-            cropPage(doc, item).then((c) => {
-              if (node.isConnected) node.src = c.toDataURL();
-            }).catch(() => {
-            });
-          }
-        });
-        observer.observe(node);
-        return () => observer.disconnect();
-      }, [doc, item]);
-      return h("img", { ref, alt: "\u6807\u8BB0\u533A\u57DF" });
-    }
-    function Marks({ m, s, work, busy, close, narrow }) {
-      const [q, search] = useState(""), [color, filter] = useState(""), [type, kind] = useState(""), draft = s.draft;
-      const run = (a) => work(() => m.run(a, s)), edit = (data) => m.set({ draft: { ...draft, ...data } });
-      const list = s.marks.filter((x) => (!color || x.color === color) && (!type || (type === "note" ? !!x.note : type === "highlight" ? x.color !== "none" : x.kind === type)) && (x.note + " " + x.text).toLowerCase().includes(q.toLowerCase()));
-      return h(
-        "div",
-        { className: "rd-marks" },
-        draft ? h(
-          "form",
-          { onSubmit: (e) => {
-            e.preventDefault();
-            run({ action: draft.id ? "annotation_update" : "annotation_add", id: draft.id, rev: draft.rev, color: draft.color, note: draft.note });
-          } },
-          h("small", null, "\u7B2C " + draft.page + " \u9875"),
-          draft.text ? h("p", null, draft.text) : h(Thumb, { doc: m.doc(), item: draft }),
-          h("div", { className: "rd-row" }, swatches(draft.color, (c) => edit({ color: c })), btn("\u4EC5\u6279\u6CE8", () => edit({ color: "none" }), { "aria-pressed": draft.color === "none" })),
-          h("textarea", { "aria-label": "\u6279\u6CE8\u5185\u5BB9", placeholder: "\u5199\u4E0B\u4F60\u7684\u60F3\u6CD5\u2026", value: draft.note, maxLength: 1e4, onChange: (e) => edit({ note: e.target.value }) }),
-          h("div", { className: "rd-row" }, h("button", { className: "rd-primary", disabled: busy }, "\u4FDD\u5B58\u6279\u6CE8"), btn("\u53D6\u6D88", () => m.set({ draft: null })), draft.id && btn("\u5220\u9664", () => run({ action: "annotation_remove", id: draft.id, rev: draft.rev }), { disabled: busy })),
-          h("small", null, s.draftUnsaved ? "\u8349\u7A3F\u672A\u80FD\u6682\u5B58\uFF0C\u8BF7\u5148\u4FDD\u5B58" : "\u8349\u7A3F\u5DF2\u6682\u5B58\uFF0C\u5C1A\u672A\u5199\u5165\u5DE5\u4F5C\u533A")
-        ) : h(
-          React.Fragment,
-          null,
-          h("input", { type: "search", value: q, onChange: (e) => search(e.target.value), placeholder: "\u641C\u7D22\u6279\u6CE8\u548C\u6458\u5F55", "aria-label": "\u641C\u7D22\u6279\u6CE8\u548C\u6458\u5F55" }),
-          h("select", { value: type, "aria-label": "\u6807\u8BB0\u7C7B\u578B", onChange: (e) => kind(e.target.value) }, Object.entries({ "": "\u5168\u90E8\u6807\u8BB0", highlight: "\u9AD8\u4EAE", note: "\u6709\u6279\u6CE8", area: "\u533A\u57DF", text: "\u6587\u5B57" }).map(([k, t]) => h("option", { key: k, value: k }, t))),
-          h("div", { className: "rd-row" }, btn("\u5168\u90E8", () => filter("")), swatches(color, (c) => filter(color === c ? "" : c))),
-          !s.marks.length && s.related?.map((x) => btn("\u4ECE " + x.path + " \u590D\u5236 " + x.count + " \u6761\u6807\u8BB0", () => run({ action: "annotation_import", id: x.id }), { key: x.id, disabled: busy, className: "rd-item" })),
-          !list.length && h("p", { className: "rd-muted" }, s.marks.length ? "\u672A\u627E\u5230\u5339\u914D\u6807\u8BB0" : "\u9009\u4E2D\u6587\u5B57\u6216\u6846\u9009\u533A\u57DF\uFF0C\u5373\u53EF\u9AD8\u4EAE\u548C\u6279\u6CE8\u3002"),
-          list.map((x) => h("article", { className: "rd-result", key: x.id, "aria-current": s.activeMark?.id === x.id ? "true" : void 0 }, h("small", null, "\u7B2C " + x.page + " \u9875 \xB7 " + colors[x.color][0]), x.text ? h("p", null, x.text) : h(Thumb, { doc: m.doc(), item: x }), x.note && h("p", null, x.note), h("div", { className: "rd-row" }, btn("\u5B9A\u4F4D", async () => {
-            if (await run({ action: "annotation_open", id: x.id }) && narrow) close();
-          }), btn("\u7F16\u8F91", () => m.set({ draft: x })), btn("\u5220\u9664", () => run({ action: "annotation_remove", id: x.id, rev: x.rev }), { disabled: busy }))))
-        ),
-        btn("\u5237\u65B0\u6279\u6CE8", () => run({ action: "annotation_list" })),
-        s.canUndo && !draft && btn("\u64A4\u9500\u6807\u8BB0\u64CD\u4F5C", () => run({ action: "undo" }))
-      );
-    }
-    return { Layer, Marks };
-  }
-
   // node_modules/pdfjs-dist/build/pdf.mjs
   var import_meta = {};
   var __webpack_require__ = {};
@@ -1954,15 +1365,15 @@ canvas.hiddenCanvasElement{display:none!important}
     warn(`Not a valid color format: "${color}"`);
     return [0, 0, 0];
   }
-  function getColorValues(colors2) {
+  function getColorValues(colors) {
     const span = document.createElement("span");
     span.style.visibility = "hidden";
     span.style.colorScheme = "only light";
     document.body.append(span);
-    for (const name of colors2.keys()) {
+    for (const name of colors.keys()) {
       span.style.color = name;
       const computedColor = window.getComputedStyle(span).color;
-      colors2.set(name, getRGB(computedColor));
+      colors.set(name, getRGB(computedColor));
     }
     span.remove();
   }
@@ -1995,17 +1406,17 @@ canvas.hiddenCanvasElement{display:none!important}
         pageHeight
       } = viewport.rawDims;
       const {
-        style: style2
+        style
       } = div;
       const useRound = util_FeatureTest.isCSSRoundSupported;
       const w = `var(--total-scale-factor) * ${pageWidth}px`, h = `var(--total-scale-factor) * ${pageHeight}px`;
       const widthStr = useRound ? `round(down, ${w}, var(--scale-round-x))` : `calc(${w})`, heightStr = useRound ? `round(down, ${h}, var(--scale-round-y))` : `calc(${h})`;
       if (!mustFlip || viewport.rotation % 180 === 0) {
-        style2.width = widthStr;
-        style2.height = heightStr;
+        style.width = widthStr;
+        style.height = heightStr;
       } else {
-        style2.width = heightStr;
-        style2.height = widthStr;
+        style.width = heightStr;
+        style.height = widthStr;
       }
     }
     if (mustRotate) {
@@ -2066,11 +1477,11 @@ canvas.hiddenCanvasElement{display:none!important}
       const element = document.createElement("span");
       element.classList.add("comment", "sidebar");
       const {
-        style: style2
+        style
       } = element;
-      style2.width = style2.height = "0";
-      style2.display = "none";
-      style2.color = "var(--comment-fg-color)";
+      style.width = style.height = "0";
+      style.display = "none";
+      style.color = "var(--comment-fg-color)";
       document.body.append(element);
       const {
         color
@@ -2412,11 +1823,11 @@ canvas.hiddenCanvasElement{display:none!important}
       const position = this.#editor.toolbarPosition;
       if (position) {
         const {
-          style: style2
+          style
         } = editToolbar;
         const x = this.#editor._uiManager.direction === "ltr" ? 1 - position[0] : position[0];
-        style2.insetInlineEnd = `${100 * x}%`;
-        style2.top = `calc(${100 * position[1]}% + var(--editor-toolbar-vert-offset))`;
+        style.insetInlineEnd = `${100 * x}%`;
+        style.top = `calc(${100 * position[1]}% + var(--editor-toolbar-vert-offset))`;
       }
       return editToolbar;
     }
@@ -2640,11 +2051,11 @@ canvas.hiddenCanvasElement{display:none!important}
     show(parent, boxes, isLTR) {
       const [x, y] = this.#getLastPoint(boxes, isLTR);
       const {
-        style: style2
+        style
       } = this.#toolbar ||= this.#render();
       parent.append(this.#toolbar);
-      style2.insetInlineEnd = `${100 * x}%`;
-      style2.top = `calc(${100 * y}% + var(--editor-toolbar-vert-offset))`;
+      style.insetInlineEnd = `${100 * x}%`;
+      style.top = `calc(${100 * y}% + var(--editor-toolbar-vert-offset))`;
     }
     hide() {
       this.#toolbar.remove();
@@ -3075,9 +2486,9 @@ canvas.hiddenCanvasElement{display:none!important}
   var ColorManager = class _ColorManager {
     static _colorsMapping = /* @__PURE__ */ new Map([["CanvasText", [0, 0, 0]], ["Canvas", [255, 255, 255]]]);
     get _colors() {
-      const colors2 = /* @__PURE__ */ new Map([["CanvasText", null], ["Canvas", null]]);
-      getColorValues(colors2);
-      return shadow(this, "_colors", colors2);
+      const colors = /* @__PURE__ */ new Map([["CanvasText", null], ["Canvas", null]]);
+      getColorValues(colors);
+      return shadow(this, "_colors", colors);
     }
     convert(color) {
       const rgb = getRGB(color);
@@ -3395,9 +2806,9 @@ canvas.hiddenCanvasElement{display:none!important}
     editComment(editor, posX, posY, options) {
       this.#commentManager?.showDialog(this, editor, posX, posY, options);
     }
-    selectComment(pageIndex, uid2) {
+    selectComment(pageIndex, uid) {
       const layer = this.#allLayers.get(pageIndex);
-      const editor = layer?.getEditorByUID(uid2);
+      const editor = layer?.getEditorByUID(uid);
       editor?.toggleComment(true, true);
     }
     updateComment(editor) {
@@ -5044,13 +4455,13 @@ canvas.hiddenCanvasElement{display:none!important}
       const position = this.#editor.commentButtonPosition;
       if (position) {
         const {
-          style: style2
+          style
         } = button;
-        style2.insetInlineEnd = `calc(${100 * (this.#editor._uiManager.direction === "ltr" ? 1 - position[0] : position[0])}% - var(--comment-button-dim))`;
-        style2.top = `calc(${100 * position[1]}% - var(--comment-button-dim))`;
+        style.insetInlineEnd = `calc(${100 * (this.#editor._uiManager.direction === "ltr" ? 1 - position[0] : position[0])}% - var(--comment-button-dim))`;
+        style.top = `calc(${100 * position[1]}% - var(--comment-button-dim))`;
         const color = this.#editor.commentButtonColor;
         if (color) {
-          style2.backgroundColor = color;
+          style.backgroundColor = color;
         }
       }
       return this.#render(button, true);
@@ -5600,8 +5011,8 @@ canvas.hiddenCanvasElement{display:none!important}
       if (_AnnotationEditor._borderLineWidth !== -1) {
         return;
       }
-      const style2 = getComputedStyle(document.documentElement);
-      _AnnotationEditor._borderLineWidth = parseFloat(style2.getPropertyValue("--outline-width")) || 0;
+      const style = getComputedStyle(document.documentElement);
+      _AnnotationEditor._borderLineWidth = parseFloat(style.getPropertyValue("--outline-width")) || 0;
     }
     static updateDefaultParams(_type, _value) {
     }
@@ -5775,10 +5186,10 @@ canvas.hiddenCanvasElement{display:none!important}
       x += bx;
       y += by;
       const {
-        style: style2
+        style
       } = div;
-      style2.left = `${(100 * x).toFixed(2)}%`;
-      style2.top = `${(100 * y).toFixed(2)}%`;
+      style.left = `${(100 * x).toFixed(2)}%`;
+      style.top = `${(100 * y).toFixed(2)}%`;
       this._onTranslating(x, y);
       div.scrollIntoView({
         block: "nearest"
@@ -5818,7 +5229,7 @@ canvas.hiddenCanvasElement{display:none!important}
     fixAndSetPosition(rotation = this.rotation) {
       const {
         div: {
-          style: style2
+          style
         },
         pageDimensions: [pageWidth, pageHeight]
       } = this;
@@ -5857,8 +5268,8 @@ canvas.hiddenCanvasElement{display:none!important}
       const [bx, by] = this.getBaseTranslation();
       x += bx;
       y += by;
-      style2.left = `${(100 * x).toFixed(2)}%`;
-      style2.top = `${(100 * y).toFixed(2)}%`;
+      style.left = `${(100 * x).toFixed(2)}%`;
+      style.top = `${(100 * y).toFixed(2)}%`;
       this.moveInDOM();
     }
     static #rotatePoint(x, y, angle) {
@@ -5911,13 +5322,13 @@ canvas.hiddenCanvasElement{display:none!important}
     setDims() {
       const {
         div: {
-          style: style2
+          style
         },
         width,
         height
       } = this;
-      style2.width = `${(100 * width).toFixed(2)}%`;
-      style2.height = `${(100 * height).toFixed(2)}%`;
+      style.width = `${(100 * width).toFixed(2)}%`;
+      style.height = `${(100 * height).toFixed(2)}%`;
     }
     getInitialTranslation() {
       return [0, 0];
@@ -7520,9 +6931,9 @@ canvas.hiddenCanvasElement{display:none!important}
         const {
           loadedName,
           src,
-          style: style2
+          style
         } = info2;
-        const fontFace = new FontFace(loadedName, src, style2);
+        const fontFace = new FontFace(loadedName, src, style);
         this.addNativeFontFace(fontFace);
         try {
           await fontFace.load();
@@ -7947,12 +7358,12 @@ canvas.hiddenCanvasElement{display:none!important}
       let offset = 1;
       offset += 4 + this.#view.getUint32(offset);
       const styleLength = this.#view.getUint32(offset);
-      const style2 = this.#decoder.decode(new Uint8Array(this.#buffer, offset + 4, styleLength));
+      const style = this.#decoder.decode(new Uint8Array(this.#buffer, offset + 4, styleLength));
       offset += 4 + styleLength;
       const weightLength = this.#view.getUint32(offset);
       const weight = this.#decoder.decode(new Uint8Array(this.#buffer, offset + 4, weightLength));
       return {
-        style: style2,
+        style,
         weight
       };
     }
@@ -8272,7 +7683,7 @@ canvas.hiddenCanvasElement{display:none!important}
       this.data = new Uint8Array(buffer);
     }
     static write(ir) {
-      let kind, bbox = null, coords = [], colors2 = [], colorStops = [], figures = [], shadingType = null, background = null;
+      let kind, bbox = null, coords = [], colors = [], colorStops = [], figures = [], shadingType = null, background = null;
       switch (ir[0]) {
         case "RadialAxial":
           kind = ir[1] === "axial" ? 1 : 2;
@@ -8288,7 +7699,7 @@ canvas.hiddenCanvasElement{display:none!important}
           kind = 3;
           shadingType = ir[1];
           coords = ir[2];
-          colors2 = ir[3];
+          colors = ir[3];
           figures = ir[4] || [];
           bbox = ir[6];
           background = ir[7];
@@ -8297,7 +7708,7 @@ canvas.hiddenCanvasElement{display:none!important}
           throw new Error(`Unsupported pattern type: ${ir[0]}`);
       }
       const nCoord = Math.floor(coords.length / 2);
-      const nColor = Math.floor(colors2.length / 3);
+      const nColor = Math.floor(colors.length / 3);
       const nStop = colorStops.length;
       const nFigures = figures.length;
       let figuresSize = 0;
@@ -8326,7 +7737,7 @@ canvas.hiddenCanvasElement{display:none!important}
       const coordsView = new Float32Array(buffer, offset, nCoord * 2);
       coordsView.set(coords);
       offset += nCoord * 8;
-      u8data.set(colors2, offset);
+      u8data.set(colors, offset);
       offset += nColor * 3;
       for (const [pos, hex] of colorStops) {
         dataView.setFloat32(offset, pos, true);
@@ -8378,7 +7789,7 @@ canvas.hiddenCanvasElement{display:none!important}
       let offset = 20;
       const coords = new Float32Array(this.buffer, offset, nCoord * 2);
       offset += nCoord * 8;
-      const colors2 = new Uint8Array(this.buffer, offset, nColor * 3);
+      const colors = new Uint8Array(this.buffer, offset, nColor * 3);
       offset += nColor * 3;
       const stops = [];
       for (let i = 0; i < nStop; ++i) {
@@ -8433,7 +7844,7 @@ canvas.hiddenCanvasElement{display:none!important}
       }
       if (kind === 3) {
         const shadingType = this.data[_PatternInfo.#SHADING_TYPE];
-        let bounds2 = null;
+        let bounds = null;
         if (coords.length > 0) {
           let minX = coords[0], maxX = coords[0];
           let minY = coords[1], maxY = coords[1];
@@ -8444,9 +7855,9 @@ canvas.hiddenCanvasElement{display:none!important}
             maxX = maxX < x ? x : maxX;
             maxY = maxY < y ? y : maxY;
           }
-          bounds2 = [minX, minY, maxX, maxY];
+          bounds = [minX, minY, maxX, maxY];
         }
-        return ["Mesh", shadingType, coords, colors2, figures, bounds2, bbox, background];
+        return ["Mesh", shadingType, coords, colors, figures, bounds, bbox, background];
       }
       throw new Error(`Unsupported pattern kind: ${kind}`);
     }
@@ -9088,14 +8499,14 @@ canvas.hiddenCanvasElement{display:none!important}
       if (!this.#_defs) {
         const div = this.#document.createElement("div");
         const {
-          style: style2
+          style
         } = div;
-        style2.visibility = "hidden";
-        style2.contain = "strict";
-        style2.width = style2.height = 0;
-        style2.position = "absolute";
-        style2.top = style2.left = 0;
-        style2.zIndex = -1;
+        style.visibility = "hidden";
+        style.contain = "strict";
+        style.width = style.height = 0;
+        style.position = "absolute";
+        style.top = style.left = 0;
+        style.zIndex = -1;
         const svg = this.#document.createElementNS(SVG_NS, "svg");
         svg.setAttribute("width", 0);
         svg.setAttribute("height", 0);
@@ -10151,7 +9562,7 @@ canvas.hiddenCanvasElement{display:none!important}
     }
   };
   function drawTriangle(data, context, p1, p2, p3, c1, c2, c3) {
-    const coords = context.coords, colors2 = context.colors;
+    const coords = context.coords, colors = context.colors;
     const bytes = data.data, rowSize = data.width * 4;
     let tmp;
     if (coords[p1 + 1] > coords[p2 + 1]) {
@@ -10187,9 +9598,9 @@ canvas.hiddenCanvasElement{display:none!important}
     if (y1 >= y3) {
       return;
     }
-    const c1r = colors2[c1], c1g = colors2[c1 + 1], c1b = colors2[c1 + 2];
-    const c2r = colors2[c2], c2g = colors2[c2 + 1], c2b = colors2[c2 + 2];
-    const c3r = colors2[c3], c3g = colors2[c3 + 1], c3b = colors2[c3 + 2];
+    const c1r = colors[c1], c1g = colors[c1 + 1], c1b = colors[c1 + 2];
+    const c2r = colors[c2], c2g = colors[c2 + 1], c2b = colors[c2 + 2];
+    const c3r = colors[c3], c3g = colors[c3 + 1], c3b = colors[c3 + 2];
     const minY = Math.round(y1), maxY = Math.round(y3);
     let xa, car, cag, cab;
     let xb, cbr, cbg, cbb;
@@ -11134,13 +10545,13 @@ canvas.hiddenCanvasElement{display:none!important}
       this.#restoreInitialState();
       this.cachedCanvases.clear();
       this.cachedPatterns.clear();
-      for (const cache2 of this._cachedBitmapsMap.values()) {
-        for (const canvas of cache2.values()) {
+      for (const cache of this._cachedBitmapsMap.values()) {
+        for (const canvas of cache.values()) {
           if (typeof HTMLCanvasElement !== "undefined" && canvas instanceof HTMLCanvasElement) {
             canvas.width = canvas.height = 0;
           }
         }
-        cache2.clear();
+        cache.clear();
       }
       this._cachedBitmapsMap.clear();
       this.#drawFilter();
@@ -11198,16 +10609,16 @@ canvas.hiddenCanvasElement{display:none!important}
       const fillColor = this.current.fillColor;
       const isPatternFill = this.current.patternFill;
       const currentTransform = getCurrentTransform(ctx);
-      let cache2, cacheKey, scaled, maskCanvas;
+      let cache, cacheKey, scaled, maskCanvas;
       if ((img.bitmap || img.data) && img.count > 1) {
         const mainKey = img.bitmap || img.data.buffer;
         cacheKey = JSON.stringify(isPatternFill ? currentTransform : [currentTransform.slice(0, 4), fillColor]);
-        cache2 = this._cachedBitmapsMap.get(mainKey);
-        if (!cache2) {
-          cache2 = /* @__PURE__ */ new Map();
-          this._cachedBitmapsMap.set(mainKey, cache2);
+        cache = this._cachedBitmapsMap.get(mainKey);
+        if (!cache) {
+          cache = /* @__PURE__ */ new Map();
+          this._cachedBitmapsMap.set(mainKey, cache);
         }
-        const cachedImage = cache2.get(cacheKey);
+        const cachedImage = cache.get(cacheKey);
         if (cachedImage && !isPatternFill) {
           const offsetX2 = Math.round(Math.min(currentTransform[0], currentTransform[2]) + currentTransform[4]);
           const offsetY2 = Math.round(Math.min(currentTransform[1], currentTransform[3]) + currentTransform[5]);
@@ -11240,8 +10651,8 @@ canvas.hiddenCanvasElement{display:none!important}
       if (!scaled) {
         scaled = this._scaleImage(maskCanvas.canvas, getCurrentTransformInverse(fillCtx));
         scaled = scaled.img;
-        if (cache2 && isPatternFill) {
-          cache2.set(cacheKey, scaled);
+        if (cache && isPatternFill) {
+          cache.set(cacheKey, scaled);
         }
       }
       fillCtx.imageSmoothingEnabled = getImageSmoothingEnabled(getCurrentTransform(fillCtx), img.interpolate);
@@ -11250,9 +10661,9 @@ canvas.hiddenCanvasElement{display:none!important}
       const inverse = Util.transform(getCurrentTransformInverse(fillCtx), [1, 0, 0, 1, -offsetX, -offsetY]);
       fillCtx.fillStyle = isPatternFill ? fillColor.getPattern(ctx, this, inverse, PathType.FILL, opIdx) : fillColor;
       fillCtx.fillRect(0, 0, width, height);
-      if (cache2 && !isPatternFill) {
+      if (cache && !isPatternFill) {
         this.cachedCanvases.delete("fillCanvas");
-        cache2.set(cacheKey, fillCanvas.canvas);
+        cache.set(cacheKey, fillCanvas.canvas);
       }
       this.dependencyTracker?.recordDependencies(opIdx, Dependencies.transformAndFill);
       return {
@@ -11269,13 +10680,13 @@ canvas.hiddenCanvasElement{display:none!important}
       this.current.lineWidth = width;
       this.ctx.lineWidth = width;
     }
-    setLineCap(opIdx, style2) {
+    setLineCap(opIdx, style) {
       this.dependencyTracker?.recordSimpleData("lineCap", opIdx);
-      this.ctx.lineCap = LINE_CAP_STYLES[style2];
+      this.ctx.lineCap = LINE_CAP_STYLES[style];
     }
-    setLineJoin(opIdx, style2) {
+    setLineJoin(opIdx, style) {
       this.dependencyTracker?.recordSimpleData("lineJoin", opIdx);
-      this.ctx.lineJoin = LINE_JOIN_STYLES[style2];
+      this.ctx.lineJoin = LINE_JOIN_STYLES[style];
     }
     setMiterLimit(opIdx, limit) {
       this.dependencyTracker?.recordSimpleData("miterLimit", opIdx);
@@ -12200,14 +11611,14 @@ canvas.hiddenCanvasElement{display:none!important}
       if (!group.bbox) {
         throw new Error("Bounding box is required.");
       }
-      let bounds2 = MIN_MAX_INIT.slice();
-      Util.axialAlignedBoundingBox(group.bbox, getCurrentTransform(currentCtx), bounds2);
+      let bounds = MIN_MAX_INIT.slice();
+      Util.axialAlignedBoundingBox(group.bbox, getCurrentTransform(currentCtx), bounds);
       const canvasBounds = [0, 0, currentCtx.canvas.width, currentCtx.canvas.height];
-      bounds2 = Util.intersect(bounds2, canvasBounds) || [0, 0, 0, 0];
-      const offsetX = Math.floor(bounds2[0]);
-      const offsetY = Math.floor(bounds2[1]);
-      const drawnWidth = Math.max(Math.ceil(bounds2[2]) - offsetX, 1);
-      const drawnHeight = Math.max(Math.ceil(bounds2[3]) - offsetY, 1);
+      bounds = Util.intersect(bounds, canvasBounds) || [0, 0, 0, 0];
+      const offsetX = Math.floor(bounds[0]);
+      const offsetY = Math.floor(bounds[1]);
+      const drawnWidth = Math.max(Math.ceil(bounds[2]) - offsetX, 1);
+      const drawnHeight = Math.max(Math.ceil(bounds[3]) - offsetY, 1);
       this.current.startNewPathAndClipBox([0, 0, drawnWidth, drawnHeight]);
       let cacheId = "groupAt" + this.groupLevel;
       if (group.smask) {
@@ -14330,14 +13741,14 @@ canvas.hiddenCanvasElement{display:none!important}
       this.#textDivs.push(textDiv);
       const tx = Util.transform(this.#transform, geom.transform);
       let angle = Math.atan2(tx[1], tx[0]);
-      const style2 = this.#styleCache[geom.fontName];
-      if (style2.vertical) {
+      const style = this.#styleCache[geom.fontName];
+      if (style.vertical) {
         angle += Math.PI / 2;
       }
-      let fontFamily = this.#fontInspectorEnabled && style2.fontSubstitution || style2.fontFamily;
+      let fontFamily = this.#fontInspectorEnabled && style.fontSubstitution || style.fontFamily;
       fontFamily = _TextLayer.fontFamilyMap.get(fontFamily) || fontFamily;
       const fontHeight = Math.hypot(tx[2], tx[3]);
-      const fontAscent = fontHeight * _TextLayer.#getAscent(fontFamily, style2, this.#lang);
+      const fontAscent = fontHeight * _TextLayer.#getAscent(fontFamily, style, this.#lang);
       let left, top;
       if (angle === 0) {
         left = tx[4];
@@ -14356,7 +13767,7 @@ canvas.hiddenCanvasElement{display:none!important}
       textDiv.textContent = geom.str;
       textDiv.dir = geom.dir;
       if (this.#fontInspectorEnabled) {
-        textDiv.dataset.fontName = style2.fontSubstitutionLoadedName || geom.fontName;
+        textDiv.dataset.fontName = style.fontSubstitutionLoadedName || geom.fontName;
       }
       if (angle !== 0) {
         textDivProperties.angle = angle * (180 / Math.PI);
@@ -14371,7 +13782,7 @@ canvas.hiddenCanvasElement{display:none!important}
         }
       }
       if (shouldScaleText) {
-        textDivProperties.canvasWidth = style2.vertical ? geom.height : geom.width;
+        textDivProperties.canvasWidth = style.vertical ? geom.height : geom.width;
       }
       this.#textDivProperties.set(textDiv, textDivProperties);
       this.#layoutTextParams.div = textDiv;
@@ -14393,12 +13804,12 @@ canvas.hiddenCanvasElement{display:none!important}
         ctx
       } = params;
       const {
-        style: style2
+        style
       } = div;
       if (properties.canvasWidth !== 0 && properties.hasText) {
         const {
           fontFamily
-        } = style2;
+        } = style;
         const {
           canvasWidth,
           fontSize
@@ -14408,11 +13819,11 @@ canvas.hiddenCanvasElement{display:none!important}
           width
         } = ctx.measureText(div.textContent);
         if (width > 0) {
-          style2.setProperty("--scale-x", canvasWidth * this.#scale / width);
+          style.setProperty("--scale-x", canvasWidth * this.#scale / width);
         }
       }
       if (properties.angle !== 0) {
-        style2.setProperty("--rotate", `${properties.angle}deg`);
+        style.setProperty("--rotate", `${properties.angle}deg`);
       }
     }
     static cleanup() {
@@ -14469,7 +13880,7 @@ canvas.hiddenCanvasElement{display:none!important}
       this.#minFontSize = div.getBoundingClientRect().height;
       div.remove();
     }
-    static #getAscent(fontFamily, style2, lang) {
+    static #getAscent(fontFamily, style, lang) {
       const cachedAscent = this.#ascentCache.get(fontFamily);
       if (cachedAscent) {
         return cachedAscent;
@@ -14488,10 +13899,10 @@ canvas.hiddenCanvasElement{display:none!important}
         if (util_FeatureTest.platform.isFirefox) {
           warn("Enable the `dom.textMetrics.fontBoundingBox.enabled` preference in `about:config` to improve TextLayer rendering.");
         }
-        if (style2.ascent) {
-          ratio = style2.ascent;
-        } else if (style2.descent) {
-          ratio = 1 + style2.descent;
+        if (style.ascent) {
+          ratio = style.ascent;
+        } else if (style.descent) {
+          ratio = 1 + style.descent;
         }
       }
       this.#ascentCache.set(fontFamily, ratio);
@@ -16904,7 +16315,7 @@ canvas.hiddenCanvasElement{display:none!important}
     #setRectEdited(rect) {
       const {
         container: {
-          style: style2
+          style
         },
         data: {
           rect: currentRect,
@@ -16922,11 +16333,11 @@ canvas.hiddenCanvasElement{display:none!important}
         }
       } = this;
       currentRect?.splice(0, 4, ...rect);
-      style2.left = `${100 * (rect[0] - pageX) / pageWidth}%`;
-      style2.top = `${100 * (pageHeight - rect[3] + pageY) / pageHeight}%`;
+      style.left = `${100 * (rect[0] - pageX) / pageWidth}%`;
+      style.top = `${100 * (pageHeight - rect[3] + pageY) / pageHeight}%`;
       if (rotation === 0) {
-        style2.width = `${100 * (rect[2] - rect[0]) / pageWidth}%`;
-        style2.height = `${100 * (rect[3] - rect[1]) / pageHeight}%`;
+        style.width = `${100 * (rect[2] - rect[0]) / pageWidth}%`;
+        style.height = `${100 * (rect[3] - rect[1]) / pageHeight}%`;
       } else {
         this.setRotation(rotation);
       }
@@ -16945,9 +16356,9 @@ canvas.hiddenCanvasElement{display:none!important}
         container.tabIndex = 0;
       }
       const {
-        style: style2
+        style
       } = container;
-      style2.zIndex = this.parent.zIndex;
+      style.zIndex = this.parent.zIndex;
       this.parent.zIndex += 2;
       if (data.alternativeText) {
         container.title = data.alternativeText;
@@ -16969,22 +16380,22 @@ canvas.hiddenCanvasElement{display:none!important}
         height
       } = this;
       if (!ignoreBorder && data.borderStyle.width > 0) {
-        style2.borderWidth = `${data.borderStyle.width}px`;
+        style.borderWidth = `${data.borderStyle.width}px`;
         const horizontalRadius = data.borderStyle.horizontalCornerRadius;
         const verticalRadius = data.borderStyle.verticalCornerRadius;
         if (horizontalRadius > 0 || verticalRadius > 0) {
           const radius = `calc(${horizontalRadius}px * var(--total-scale-factor)) / calc(${verticalRadius}px * var(--total-scale-factor))`;
-          style2.borderRadius = radius;
+          style.borderRadius = radius;
         } else if (this instanceof RadioButtonWidgetAnnotationElement) {
           const radius = `calc(${width}px * var(--total-scale-factor)) / calc(${height}px * var(--total-scale-factor))`;
-          style2.borderRadius = radius;
+          style.borderRadius = radius;
         }
         switch (data.borderStyle.style) {
           case AnnotationBorderStyleType.SOLID:
-            style2.borderStyle = "solid";
+            style.borderStyle = "solid";
             break;
           case AnnotationBorderStyleType.DASHED:
-            style2.borderStyle = "dashed";
+            style.borderStyle = "dashed";
             break;
           case AnnotationBorderStyleType.BEVELED:
             warn("Unimplemented border style: beveled");
@@ -16993,7 +16404,7 @@ canvas.hiddenCanvasElement{display:none!important}
             warn("Unimplemented border style: inset");
             break;
           case AnnotationBorderStyleType.UNDERLINE:
-            style2.borderBottomStyle = "solid";
+            style.borderBottomStyle = "solid";
             break;
           default:
             break;
@@ -17001,9 +16412,9 @@ canvas.hiddenCanvasElement{display:none!important}
         const borderColor = data.borderColor || null;
         if (borderColor) {
           this.#hasBorder = true;
-          style2.borderColor = Util.makeHexColor(borderColor[0] | 0, borderColor[1] | 0, borderColor[2] | 0);
+          style.borderColor = Util.makeHexColor(borderColor[0] | 0, borderColor[1] | 0, borderColor[2] | 0);
         } else {
-          style2.borderWidth = 0;
+          style.borderWidth = 0;
         }
       }
       const rect = Util.normalizeRect([data.rect[0], page.view[3] - data.rect[1] + page.view[1], data.rect[2], page.view[3] - data.rect[3] + page.view[1]]);
@@ -17013,14 +16424,14 @@ canvas.hiddenCanvasElement{display:none!important}
         pageX,
         pageY
       } = viewport.rawDims;
-      style2.left = `${100 * (rect[0] - pageX) / pageWidth}%`;
-      style2.top = `${100 * (rect[1] - pageY) / pageHeight}%`;
+      style.left = `${100 * (rect[0] - pageX) / pageWidth}%`;
+      style.top = `${100 * (rect[1] - pageY) / pageHeight}%`;
       const {
         rotation
       } = data;
       if (data.hasOwnCanvas || rotation === 0) {
-        style2.width = `${100 * width / pageWidth}%`;
-        style2.height = `${100 * height / pageHeight}%`;
+        style.width = `${100 * width / pageWidth}%`;
+        style.height = `${100 * height / pageHeight}%`;
       } else {
         this.setRotation(rotation, container);
       }
@@ -17171,15 +16582,15 @@ canvas.hiddenCanvasElement{display:none!important}
         }
       }
       const {
-        style: style2
+        style
       } = this.container;
       let svgBuffer;
       if (this.#hasBorder) {
         const {
           borderColor,
           borderWidth
-        } = style2;
-        style2.borderWidth = 0;
+        } = style;
+        style.borderWidth = 0;
         svgBuffer = ["url('data:image/svg+xml;utf8,", `<svg xmlns="http://www.w3.org/2000/svg"`, ` preserveAspectRatio="none" viewBox="0 0 1 1">`, `<g fill="transparent" stroke="${borderColor}" stroke-width="${borderWidth}">`];
         this.container.classList.add("hasBorder");
       }
@@ -17219,7 +16630,7 @@ canvas.hiddenCanvasElement{display:none!important}
       }
       if (this.#hasBorder) {
         svgBuffer.push(`</g></svg>')`);
-        style2.backgroundImage = svgBuffer.join("");
+        style.backgroundImage = svgBuffer.join("");
       }
       this.container.append(svg);
       this.container.style.clipPath = `url(#${id})`;
@@ -17749,7 +17160,7 @@ canvas.hiddenCanvasElement{display:none!important}
         fontColor
       } = this.data.defaultAppearanceData;
       const fontSize = this.data.defaultAppearanceData.fontSize || annotation_layer_DEFAULT_FONT_SIZE;
-      const style2 = element.style;
+      const style = element.style;
       let computedFontSize;
       const BORDER_SIZE = 2;
       const roundToOneDecimal = (x) => Math.round(10 * x) / 10;
@@ -17762,10 +17173,10 @@ canvas.hiddenCanvasElement{display:none!important}
         const height = Math.abs(this.data.rect[3] - this.data.rect[1] - BORDER_SIZE);
         computedFontSize = Math.min(fontSize, roundToOneDecimal(height / LINE_FACTOR));
       }
-      style2.fontSize = `calc(${computedFontSize}px * var(--total-scale-factor))`;
-      style2.color = Util.makeHexColor(fontColor[0], fontColor[1], fontColor[2]);
+      style.fontSize = `calc(${computedFontSize}px * var(--total-scale-factor))`;
+      style.color = Util.makeHexColor(fontColor[0], fontColor[1], fontColor[2]);
       if (this.data.textAlignment !== null) {
-        style2.textAlign = TEXT_ALIGNMENT[this.data.textAlignment];
+        style.textAlign = TEXT_ALIGNMENT[this.data.textAlignment];
       }
     }
     _setRequired(element, isRequired) {
@@ -18777,10 +18188,10 @@ canvas.hiddenCanvasElement{display:none!important}
       }
       const [x, y] = this.#commentButtonPosition;
       const {
-        style: style2
+        style
       } = this.#commentButton;
-      style2.left = `calc(${x}%)`;
-      style2.top = `calc(${y}% - var(--comment-button-dim))`;
+      style.left = `calc(${x}%)`;
+      style.top = `calc(${y}% - var(--comment-button-dim))`;
     }
     #updateColor() {
       if (this.#firstElement.extraPopupElement) {
@@ -19096,10 +18507,10 @@ canvas.hiddenCanvasElement{display:none!important}
       const popupTop = normalizedRect[1];
       this.#position = [100 * (popupLeft - pageX) / pageWidth, 100 * (popupTop - pageY) / pageHeight];
       const {
-        style: style2
+        style
       } = this.#container;
-      style2.left = `${this.#position[0]}%`;
-      style2.top = `${this.#position[1]}%`;
+      style.left = `${this.#position[0]}%`;
+      style.top = `${this.#position[1]}%`;
     }
     #toggle() {
       if (this.#commentManager) {
@@ -20089,8 +19500,8 @@ canvas.hiddenCanvasElement{display:none!important}
     }
     static initialize(l10n, uiManager) {
       AnnotationEditor.initialize(l10n, uiManager);
-      const style2 = getComputedStyle(document.documentElement);
-      this._internalPadding = parseFloat(style2.getPropertyValue("--freetext-padding"));
+      const style = getComputedStyle(document.documentElement);
+      this._internalPadding = parseFloat(style.getPropertyValue("--freetext-padding"));
     }
     static updateDefaultParams(type, value) {
       switch (type) {
@@ -20388,10 +19799,10 @@ canvas.hiddenCanvasElement{display:none!important}
       this.enableEditing();
       this.editorDiv.contentEditable = true;
       const {
-        style: style2
+        style
       } = this.editorDiv;
-      style2.fontSize = `calc(${this.#fontSize}px * var(--total-scale-factor))`;
-      style2.color = this.color;
+      style.fontSize = `calc(${this.#fontSize}px * var(--total-scale-factor))`;
+      style.color = this.color;
       this.div.append(this.editorDiv);
       this.overlayDiv = document.createElement("div");
       this.overlayDiv.classList.add("overlay", "enabled");
@@ -20641,10 +20052,10 @@ canvas.hiddenCanvasElement{display:none!important}
         return null;
       }
       const {
-        style: style2
+        style
       } = content;
-      style2.fontSize = `calc(${this.#fontSize}px * var(--total-scale-factor))`;
-      style2.color = this.color;
+      style.fontSize = `calc(${this.#fontSize}px * var(--total-scale-factor))`;
+      style.color = this.color;
       content.replaceChildren();
       for (const line of this.#content.split("\n")) {
         const div = document.createElement("div");
@@ -25845,9 +25256,9 @@ canvas.hiddenCanvasElement{display:none!important}
         mustExec: false
       });
     }
-    getEditorByUID(uid2) {
+    getEditorByUID(uid) {
       for (const editor of this.#editors.values()) {
-        if (editor.uid === uid2) {
+        if (editor.uid === uid) {
           return editor;
         }
       }
@@ -26158,12 +25569,12 @@ canvas.hiddenCanvasElement{display:none!important}
     }
     static #setBox(element, [x, y, width, height]) {
       const {
-        style: style2
+        style
       } = element;
-      style2.top = `${100 * y}%`;
-      style2.left = `${100 * x}%`;
-      style2.width = `${100 * width}%`;
-      style2.height = `${100 * height}%`;
+      style.top = `${100 * y}%`;
+      style.left = `${100 * x}%`;
+      style.width = `${100 * width}%`;
+      style.height = `${100 * height}%`;
     }
     #createSVG() {
       const svg = _DrawLayer._svgFactory.create(1, 1, true);
@@ -26392,14 +25803,6 @@ canvas.hiddenCanvasElement{display:none!important}
     XfaLayer
   };
 
-  // core.mjs
-  function pagesFor(args, view, total) {
-    const pages = args.pages ?? (args.page !== void 0 ? [args.page] : [view.page + (args.relative ?? 0)]);
-    if (!Array.isArray(pages) || !pages.length || pages.length > 4 || pages.some((p) => !Number.isInteger(p) || p < 1 || p > total)) throw Error("\u8BF7\u6307\u5B9A\u6709\u6548\u9875\u7801\uFF0C\u6BCF\u6B21\u6700\u591A 4 \u9875\u3002");
-    return [...new Set(pages)].sort((a, b) => a - b);
-  }
-  var maxPDFBytes = 64 * 1024 * 1024;
-
   // navigation.mjs
   async function readOutline(doc) {
     const walk = async (items) => Promise.all((items ?? []).map(async (item) => {
@@ -26414,71 +25817,66 @@ canvas.hiddenCanvasElement{display:none!important}
       }
       return { title: String(item.title ?? ""), page, items: await walk(item.items) };
     }));
-    return walk(await doc.getOutline());
+    return walk(await doc.getOutline?.());
   }
   function validPage(page, total) {
     if (!Number.isInteger(page) || page < 1 || page > total) throw Error("\u8BF7\u6307\u5B9A\u6709\u6548\u6587\u4EF6\u9875\u5E8F\u3002");
     return page;
   }
-  function createReaderModel({ call, load, findPages: findPages2, storage, key, readPages }) {
-    let s = { path: "", page: 1, total: 0, zoom: 1, fit: "width", visible: false, status: "", loading: false, marks: [], viewRevision: 0, searching: false, syncStatus: "idle", outline: [], pageLabels: [], returnLocation: null, locationNotice: "" };
-    let doc, epoch = 0, position = 0, searchEpoch = 0, syncRevision = 0, syncTail = Promise.resolve(), restoreStarted = false;
+  var MAX_PAGE_TEXT = 2e4;
+  async function readPageText(doc, page, limit = MAX_PAGE_TEXT) {
+    const p = await doc.getPage(page), content = await p.getTextContent();
+    let text = (content?.items ?? []).map((x) => (x.str || "") + (x.hasEOL ? "\n" : " ")).join("");
+    let truncated = false;
+    if (text.length > limit) {
+      text = text.slice(0, limit);
+      truncated = true;
+    }
+    text = text.trim();
+    if (!text) throw Error("\u5F53\u524D\u7248\u672C\u53EA\u652F\u6301\u6587\u5B57\u578B PDF\uFF0C\u8FD9\u4E00\u9875\u6CA1\u6709\u53EF\u63D0\u53D6\u7684\u6587\u5B57\u3002");
+    return { text, truncated };
+  }
+  function createReaderModel({ call, load }) {
+    let s = { path: "", page: 1, total: 0, version: "", visible: false, loading: false, status: "", zoom: 1, fit: "width", viewRevision: 0, outline: [], pageLabels: [], bookmarks: [], syncStatus: "idle", syncError: "", panel: null, locationNotice: "", focusId: 0 };
+    let doc, epoch = 0, position = 0, syncRevision = 0, syncTail = Promise.resolve(), lastSyncError = "";
     const listeners = /* @__PURE__ */ new Set();
-    const draftKey = (id) => key + ":draft:" + id;
-    function set(value) {
-      if ("draft" in value && s.docId) {
-        try {
-          storage.setItem(draftKey(s.docId), JSON.stringify(value.draft));
-          value.draftUnsaved = false;
-        } catch {
-          value.draftUnsaved = !!value.draft;
-          value.status = "\u65E0\u6CD5\u6682\u5B58\u6279\u6CE8\uFF0C\u8BF7\u5728\u5173\u95ED\u524D\u4FDD\u5B58\u3002";
-        }
-      }
-      s = { ...s, ...value };
+    function set(patch) {
+      s = { ...s, ...patch };
       listeners.forEach((f) => f());
     }
     const stale = () => Error("\u9605\u8BFB\u4EFB\u52A1\u5DF2\u53D6\u6D88\u6216\u76EE\u6807\u5DF2\u5207\u6362\uFF0C\u8BF7\u91CD\u8BD5\u3002");
-    const current = (id, guard = () => true) => {
-      if (id !== epoch || !guard()) throw stale();
+    const moved = () => Error("\u9605\u8BFB\u4F4D\u7F6E\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u6838\u5BF9\u3002");
+    const current = (id, guard) => {
+      if (id !== epoch || guard && !guard()) throw stale();
     };
     const dispose = async (value) => {
+      if (!value) return;
       try {
-        await value?.destroy();
+        await value.destroy?.();
       } catch {
       }
     };
-    let lastProgress, task;
-    function sync(saveProgress = false) {
-      if (saveProgress && s.docId) lastProgress = { path: s.path, version: s.version, page: s.page, anchor: s.anchor, stamp: performance.timeOrigin + performance.now() };
-      const progress = lastProgress;
-      const revision = ++syncRevision, view = { path: s.path, page: s.page, total: s.total, version: s.version, visible: s.visible, viewRevision: s.viewRevision, selection: s.selection ? { page: s.page, kind: s.selection.kind } : null, activeMark: s.activeMark?.id };
+    function sync() {
+      const revision = ++syncRevision;
+      const view = { path: s.path, page: s.page, total: s.total, version: s.version, visible: s.visible, viewRevision: s.viewRevision };
       set({ syncStatus: "saving", syncError: "" });
       const result = syncTail.then(async () => {
         if (revision !== syncRevision) return { superseded: true };
-        const errors = [];
         try {
           await call("view", view);
         } catch (e) {
-          errors.push("\u5BBF\u4E3B\u89C6\u56FE\u540C\u6B65\u5931\u8D25\uFF08" + e.message + "\uFF09");
+          const message = "\u5BBF\u4E3B\u89C6\u56FE\u540C\u6B65\u5931\u8D25\uFF08" + (e?.message || e) + "\uFF09";
+          if (revision === syncRevision) {
+            lastSyncError = message;
+            set({ syncStatus: "error", syncError: message, status: message });
+          }
+          throw Error(message);
         }
-        if (progress) try {
-          await call("progress", progress);
-          if (progress === lastProgress) lastProgress = null;
-        } catch (e) {
-          errors.push("\u5171\u4EAB\u8FDB\u5EA6\u4FDD\u5B58\u5931\u8D25\uFF08" + e.message + "\uFF09");
+        if (revision === syncRevision) {
+          const clear = !!lastSyncError && s.status === lastSyncError;
+          lastSyncError = "";
+          set({ syncStatus: "saved", syncError: "", ...clear ? { status: "" } : {} });
         }
-        try {
-          storage.setItem(key, JSON.stringify({ path: view.path, page: view.page, closed: !view.visible, version: view.version }));
-        } catch (e) {
-          errors.push("\u672C\u5730\u9605\u8BFB\u4F4D\u7F6E\u4FDD\u5B58\u5931\u8D25\uFF08" + e.message + "\uFF09");
-        }
-        if (errors.length) {
-          const error = Error(errors.join("\uFF1B"));
-          if (revision === syncRevision) set({ syncStatus: "error", syncError: error.message });
-          throw error;
-        }
-        if (revision === syncRevision) set({ syncStatus: "saved", syncError: "" });
         return { saved: true };
       });
       syncTail = result.catch(() => {
@@ -26487,57 +25885,51 @@ canvas.hiddenCanvasElement{display:none!important}
     }
     function cancelOpen() {
       epoch++;
-      searchEpoch++;
-      set({ loading: false, searching: false, status: "" });
+      set({ loading: false, status: "" });
     }
     async function open(path, show = () => {
     }, page, options = {}) {
-      if (s.draft && s.visible) throw Error("\u8BF7\u5148\u4FDD\u5B58\u6216\u53D6\u6D88\u6B63\u5728\u7F16\u8F91\u7684\u6279\u6CE8\u3002");
-      const requested = page !== void 0;
       const id = ++epoch;
-      searchEpoch++;
-      position++;
-      set({ loading: true, searching: false, status: "\u6253\u5F00\u4E2D\u2026" });
-      let loaded, committed = false;
+      set({ loading: true, status: "\u6253\u5F00\u4E2D\u2026", syncError: "" });
+      let loaded = null, committed = false;
       try {
         loaded = await load(path);
         current(id, options.isCurrent);
-        if (options.version && loaded.version !== options.version) throw Error("PDF \u7248\u672C\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u3002");
-        page ??= loaded.progress?.page ?? (options.previous?.version === loaded.version ? options.previous.page : 1) ?? 1;
-        if (options.strictPage) validPage(page, loaded.doc.numPages);
+        const source = loaded?.doc;
+        if (!source) throw Error("\u65E0\u6CD5\u6253\u5F00 PDF\u3002");
+        const total = source.numPages;
+        let target;
+        if (page !== void 0) {
+          if (options.strictPage) validPage(page, total);
+          target = Number.isInteger(page) ? Math.max(1, Math.min(page, total)) : 1;
+        } else {
+          const same = !!doc && s.path === String(loaded.path || path);
+          target = same ? Math.max(1, Math.min(s.page, total)) : 1;
+        }
         let labels = [];
         try {
-          labels = await loaded.doc.getPageLabels() ?? [];
+          const value = await source.getPageLabels?.();
+          if (Array.isArray(value)) labels = value;
         } catch {
         }
         current(id, options.isCurrent);
-        const target = Math.max(1, Math.min(Number.isInteger(page) ? page : 1, loaded.doc.numPages)), old = doc;
-        const origin = s.path ? { path: s.path, page: s.page, ...s.anchor ? { anchor: s.anchor } : {} } : null;
-        doc = loaded.doc;
+        const old = doc;
+        doc = source;
         committed = true;
-        path = loaded.path || path;
-        task = null;
-        m.textSelector = null;
-        lastProgress = null;
-        let draft = null;
-        if (loaded.docId) try {
-          draft = JSON.parse(storage.getItem(draftKey(loaded.docId)) || "null");
+        position++;
+        lastSyncError = "";
+        set({ path: loaded.path || path, page: target, total, version: loaded.version ?? "", visible: true, loading: false, status: "", viewRevision: s.viewRevision + 1, outline: [], pageLabels: labels, bookmarks: [], panel: options.panel ?? null, locationNotice: options.notice ?? (page !== void 0 ? "\u5DF2\u5B9A\u4F4D\u5230\u7B2C " + target + " \u9875" : ""), focusId: (s.focusId || 0) + 1 });
+        if (old && old !== source) void dispose(old);
+        try {
+          show?.();
         } catch {
         }
-        set({ docId: loaded.docId });
-        set({ draft, selection: draft && !draft.id && draft.page === target ? draft : null, focusQuery: null, activeMark: null, viewRevision: s.viewRevision + 1, anchor: options.anchor ?? (!requested ? loaded.progress?.anchor : null), docId: loaded.docId, related: loaded.related ?? [], marks: loaded.marks ?? [], revision: loaded.revision ?? 0, canUndo: actions.hasUndo(loaded.docId), receipt: null, exportRequest: null, panel: draft ? "marks" : null, boxMode: false });
-        set({ path, page: target, total: doc.numPages, version: loaded.version, visible: true, loading: false, status: loaded.warning || "", bookmarks: [], outline: [], pageLabels: labels, search: null, returnLocation: options.returnLocation ?? null, locationNotice: options.notice ?? "" });
-        if (options.remember && origin) set({ returnLocation: origin });
-        void dispose(old);
-        show();
-        const shownPosition = position;
-        await sync(requested && !options.previous);
+        await sync();
         current(id, options.isCurrent);
-        if (position !== shownPosition) throw stale();
         return s;
       } catch (e) {
         if (!committed) await dispose(loaded?.doc);
-        if (id === epoch) set({ loading: false, status: e.message });
+        if (id === epoch) set({ loading: false, status: e?.message || String(e) });
         throw e;
       }
     }
@@ -26545,14 +25937,9 @@ canvas.hiddenCanvasElement{display:none!important}
       if (!doc) throw Error("\u8BF7\u5148\u6253\u5F00 PDF\u3002");
       if (meta.path && meta.path !== s.path) throw stale();
       validPage(page, s.total);
-      if (s.loading) cancelOpen();
-      if (s.draft) throw Error("\u8BF7\u5148\u4FDD\u5B58\u6216\u53D6\u6D88\u6279\u6CE8\u3002");
       position++;
-      searchEpoch++;
-      const origin = { path: s.path, page: s.page, ...s.anchor ? { anchor: s.anchor } : {} };
-      if (page !== s.page) m.textSelector = null;
-      set({ page, viewRevision: s.viewRevision + 1, anchor: meta.anchor, selection: null, activeMark: meta.focusMark ?? null, focusQuery: meta.query, occurrence: meta.occurrence, focusId: position, searching: false, returnLocation: origin, locationNotice: meta.notice || meta.title || "\u5DF2\u5B9A\u4F4D\u5230\u7B2C " + page + " \u9875", status: "" });
-      await sync(true);
+      set({ page, viewRevision: s.viewRevision + 1, locationNotice: meta.notice || meta.title || "\u5DF2\u5B9A\u4F4D\u5230\u7B2C " + page + " \u9875", status: "" });
+      await sync();
       return s;
     }
     async function outline() {
@@ -26563,238 +25950,171 @@ canvas.hiddenCanvasElement{display:none!important}
       set({ outline: items });
       return items;
     }
-    async function back() {
-      const target = s.returnLocation;
-      if (!target) return s;
-      if (target.path !== s.path) return open(target.path, () => {
-      }, target.page, { anchor: target.anchor, notice: "\u5DF2\u8FD4\u56DE\u539F\u9605\u8BFB\u4F4D\u7F6E" });
-      await locate(target.page, { anchor: target.anchor, notice: "\u5DF2\u8FD4\u56DE\u539F\u9605\u8BFB\u4F4D\u7F6E" });
-      set({ returnLocation: null });
-      return s;
+    async function reveal() {
+      if (!doc || s.visible) return;
+      position++;
+      set({ visible: true, panel: null, viewRevision: s.viewRevision + 1, status: "", loading: false, locationNotice: "" });
+      await sync();
     }
-    async function run(a, turn = {}, show = () => {
+    async function close() {
+      cancelOpen();
+      position++;
+      lastSyncError = "";
+      set({ visible: false, panel: null, viewRevision: s.viewRevision + 1, locationNotice: "", syncError: "" });
+      return sync();
+    }
+    async function run(a = {}, turn = {}, show = () => {
     }, isCurrent = () => true, jobId) {
       if (!isCurrent()) throw stale();
-      if (s.draft && ["open", "navigate", "back", "annotation_open", "bookmark_open"].includes(a.action) && s.visible) throw Error("\u8BF7\u5148\u4FDD\u5B58\u6216\u53D6\u6D88\u6279\u6CE8\u3002");
-      if (jobId && turn.viewRevision != null && turn.viewRevision !== s.viewRevision && !["pages", "outline", "find", "find_status", "find_stop", "find_resume", "bookmark_add", "bookmark_list"].includes(a.action)) throw stale();
-      if (a.action === "back") {
-        if (!s.returnLocation) throw Error("\u6CA1\u6709\u53EF\u8FD4\u56DE\u7684\u4F4D\u7F6E");
-        await back();
+      if (jobId && turn.viewRevision != null && turn.viewRevision !== s.viewRevision && !["pages", "bookmark_add", "bookmark_list"].includes(a.action)) throw moved();
+      if (a.action === "open") {
+        await open(a.path, show, a.page, { isCurrent, strictPage: true });
         return { path: s.path, page: s.page };
       }
-      if (a.action === "zoom") {
-        if (!Number.isFinite(a.scale) || a.scale < 0.5 || a.scale > 3) throw Error("\u7F29\u653E\u8303\u56F4 0.5\u20133");
-        set({ zoom: a.scale });
-        return { scale: a.scale };
-      }
-      if (a.action === "find_status" || a.action === "find_stop") {
-        if (!task || a.taskId && task.id !== a.taskId) throw stale();
-        if (a.action === "find_stop") task.stopped = true;
-        return summary(task, a.offset);
-      }
-      if (a.action === "find_resume") {
-        if (!task || a.taskId && task.id !== a.taskId || s.searching) throw stale();
-        a = { ...task.args, action: "find", resume: true, path: task.path };
-      }
-      if (a.action === "open") {
-        await open(a.path, show, a.page, { isCurrent, version: a.version, strictPage: true, remember: !!s.path, notice: a.page ? "\u5DF2\u5B9A\u4F4D\u5230\u7B2C " + a.page + " \u9875" : "" });
-        return { success: true, path: s.path, version: s.version, total: s.total, page: s.page, visible: s.visible };
-      }
       if (a.action === "close") {
-        if (s.draftUnsaved) throw Error("\u6279\u6CE8\u672A\u80FD\u6682\u5B58\uFF0C\u8BF7\u5148\u4FDD\u5B58\u3002");
-        await m.close();
+        await close();
         if (!isCurrent()) throw stale();
-        return { success: true, path: s.path, version: s.version, total: s.total, page: s.page, visible: s.visible };
+        return { visible: false };
       }
       const began = epoch, at = position;
       const check = () => current(began, isCurrent);
-      if (a.action.startsWith("annotation_") || ["select", "region", "undo", "export", "export_status"].includes(a.action)) return actions.handle(a, turn, check, jobId);
-      if (a.action === "navigate") {
-        if (a.path && a.path !== s.path || !s.visible || turn.path && turn.path !== s.path || turn.version && turn.version !== s.version) throw stale();
-        const hit = a.hitId && task?.result?.candidates.find((x) => x.hitId === a.hitId);
-        if (a.hitId && (!hit || task.id !== a.taskId || task.path !== s.path || task.version !== s.version || hit.page !== a.page)) throw stale();
-        await locate(a.page, { occurrence: hit?.occurrence, query: hit?.term || a.query, notice: "AI \u5DF2\u5B9A\u4F4D\u5230\u7B2C " + a.page + " \u9875" });
+      if (a.action === "pages") {
+        if (!s.visible || !doc) throw Error("\u8BF7\u5148\u6253\u5F00 PDF\u3002");
+        if (turn.path && turn.path !== s.path) throw stale();
+        if (turn.version && s.version && turn.version !== s.version) throw stale();
+        if (a.page !== void 0 && a.relative !== void 0) throw Error("page \u548C relative \u4E0D\u80FD\u540C\u65F6\u6307\u5B9A\u3002");
+        const base = turn.path === s.path && Number.isInteger(turn.page) && turn.page >= 1 ? turn.page : s.page;
+        const relative = a.relative !== void 0;
+        let target;
+        if (a.page !== void 0) {
+          if (!Number.isInteger(a.page)) throw Error("\u8BF7\u6307\u5B9A\u6709\u6548\u7684\u6587\u4EF6\u9875\u5E8F\u3002");
+          target = a.page;
+        } else if (relative) {
+          if (!Number.isInteger(a.relative)) throw Error("relative \u5FC5\u987B\u662F\u6574\u6570\u3002");
+          target = base + a.relative;
+        } else target = base;
+        if (!Number.isInteger(target)) throw Error("\u8BF7\u6307\u5B9A\u6709\u6548\u7684\u6587\u4EF6\u9875\u5E8F\u3002");
+        if (target < 1) throw Error(relative ? "\u524D\u9762\u6CA1\u6709\u66F4\u591A\u9875\u4E86\u3002" : "\u8FD9\u4E00\u9875\u4E0D\u5B58\u5728\u3002");
+        if (target > s.total) throw Error(relative ? "\u540E\u9762\u6CA1\u6709\u66F4\u591A\u9875\u4E86\u3002" : "\u8FD9\u4E00\u9875\u4E0D\u5B58\u5728\u3002");
         check();
-        if (at + 1 !== position) throw stale();
-        return { page: s.page, path: s.path, version: s.version };
+        const path = s.path, source = doc;
+        const { text, truncated } = await readPageText(source, target);
+        check();
+        return truncated ? { path, page: target, text, truncated: true } : { path, page: target, text };
       }
-      if (a.action.startsWith("bookmark_")) {
+      if (a.action === "navigate") {
+        if (!s.visible || !doc) throw Error("\u8BF7\u5148\u6253\u5F00 PDF\u3002");
+        if (a.path && a.path !== s.path) throw stale();
+        if (turn.path && turn.path !== s.path) throw stale();
+        if (turn.version && s.version && turn.version !== s.version) throw stale();
+        if (a.page === void 0 && a.relative === void 0) throw Error("\u8BF7\u6307\u5B9A\u8981\u524D\u5F80\u7684\u6587\u4EF6\u9875\u5E8F\u3002");
+        if (a.page !== void 0 && a.relative !== void 0) throw Error("page \u548C relative \u4E0D\u80FD\u540C\u65F6\u6307\u5B9A\u3002");
+        const base = turn.path === s.path && Number.isInteger(turn.page) && turn.page >= 1 ? turn.page : s.page;
+        const relative = a.relative !== void 0;
+        let target;
+        if (a.page !== void 0) {
+          if (!Number.isInteger(a.page)) throw Error("\u8BF7\u6307\u5B9A\u6709\u6548\u7684\u6587\u4EF6\u9875\u5E8F\u3002");
+          target = a.page;
+        } else {
+          if (!Number.isInteger(a.relative)) throw Error("relative \u5FC5\u987B\u662F\u6574\u6570\u3002");
+          target = base + a.relative;
+        }
+        if (!Number.isInteger(target)) throw Error("\u8BF7\u6307\u5B9A\u6709\u6548\u7684\u6587\u4EF6\u9875\u5E8F\u3002");
+        if (target < 1) throw Error(relative ? "\u524D\u9762\u6CA1\u6709\u66F4\u591A\u9875\u4E86\u3002" : "\u8FD9\u4E00\u9875\u4E0D\u5B58\u5728\u3002");
+        if (target > s.total) throw Error(relative ? "\u540E\u9762\u6CA1\u6709\u66F4\u591A\u9875\u4E86\u3002" : "\u8FD9\u4E00\u9875\u4E0D\u5B58\u5728\u3002");
+        check();
+        await locate(target, { notice: "AI \u5DF2\u5B9A\u4F4D\u5230\u7B2C " + target + " \u9875" });
+        check();
+        if (position !== at + 1) throw stale();
+        return { path: s.path, page: s.page };
+      }
+      if (["bookmark_add", "bookmark_list", "bookmark_open", "bookmark_remove", "bookmark_update"].includes(a.action)) {
         const target = turn.path ? turn : s;
         const result = await call("bookmark", { args: a, view: target, jobId });
         check();
         if (["bookmark_add", "bookmark_update", "bookmark_remove"].includes(a.action)) {
           try {
-            const list = await call("bookmark", { args: { action: "bookmark_list", path: result.path }, view: target });
+            const list = await call("bookmark", { args: { action: "bookmark_list", path: result?.path || target.path }, view: target });
             check();
-            if (s.path === result.path) set({ bookmarks: list.bookmarks });
+            if (s.path === (result?.path || target.path)) set({ bookmarks: Array.isArray(list?.bookmarks) ? list.bookmarks : [] });
           } catch (e) {
-            if (!isCurrent()) throw e;
-            set({ status: "\u4E66\u7B7E\u5DF2\u4FDD\u5B58\uFF0C\u5217\u8868\u5237\u65B0\u5931\u8D25\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u4E66\u7B7E\u9762\u677F\u3002" });
+            if (began !== epoch || !isCurrent()) throw stale();
+            if (s.visible) set({ status: "\u4E66\u7B7E\u5DF2\u4FDD\u5B58\uFF0C\u5217\u8868\u5237\u65B0\u5931\u8D25\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u4E66\u7B7E\u9762\u677F\u3002" });
           }
         }
-        if (a.action === "bookmark_open" && at !== position) throw stale();
-        if (a.action === "bookmark_open" && result.bookmark) {
+        if (a.action === "bookmark_open" && result?.bookmark) {
           if (at !== position) throw stale();
+          check();
+          const bookmark = result.bookmark, notice = "\u5DF2\u5B9A\u4F4D\u5230\u4E66\u7B7E " + (bookmark.title || "");
           if (result.path === s.path) {
-            await locate(result.bookmark.page, { notice: "\u5DF2\u5B9A\u4F4D\u5230\u4E66\u7B7E " + result.bookmark.title });
+            await locate(bookmark.page, { notice });
             check();
-            if (at + 1 !== position) throw stale();
-          } else await open(result.path, show, result.bookmark.page, { isCurrent, remember: true, notice: "\u5DF2\u5B9A\u4F4D\u5230\u4E66\u7B7E " + result.bookmark.title });
+            if (position !== at + 1) throw stale();
+          } else {
+            await open(result.path, show, bookmark.page, { isCurrent, strictPage: true, notice });
+            if (position !== at + 1) throw stale();
+          }
         }
         return result;
       }
-      const path = a.path || turn.path || s.path;
-      if (!path) throw Error("\u8BF7\u5148\u6253\u5F00 PDF");
-      let source = doc, temp = false, sourceVersion = s.version;
-      if (!source || path !== s.path) {
-        const loaded = await load(path);
-        source = loaded.doc;
-        sourceVersion = loaded.version;
-        temp = true;
-        try {
-          check();
-          if (turn.path === path && turn.version && loaded.version !== turn.version) throw Error("\u6587\u4EF6\u7248\u672C\u5DF2\u53D8\u5316");
-        } catch (e) {
-          await dispose(source);
-          throw e;
-        }
-      } else if (turn.path === path && turn.version && turn.version !== s.version) throw Error("\u6587\u4EF6\u7248\u672C\u5DF2\u53D8\u5316");
-      try {
-        if (a.version && a.version !== sourceVersion) throw stale();
-        if (a.action === "outline") {
-          const items = await readOutline(source);
-          check();
-          if (!temp) set({ outline: items });
-          return { path, outline: items };
-        }
-        if (a.action === "find") {
-          const searchId = ++searchEpoch, center = turn.path === path ? turn.page : path === s.path ? s.page : 1;
-          const last = source.numPages;
-          let range = [1, last];
-          if (a.scope === "near") range = [Math.max(1, center - 5), Math.min(last, center + 5)];
-          if (a.scope === "range") range = [a.start, a.end];
-          if (a.scope === "chapter") {
-            let collect = function(items) {
-              for (const x of items) {
-                if (x.page) starts.push(x.page);
-                collect(x.items);
-              }
-            };
-            const starts = [];
-            collect(await readOutline(source));
-            check();
-            starts.sort((x, y) => x - y);
-            const from = starts.findLast((x) => x <= center);
-            if (!from) throw Error("\u6CA1\u6709\u53EF\u7528\u7684\u76EE\u5F55\u8FB9\u754C\uFF0C\u8BF7\u6307\u5B9A\u9875\u6BB5\u3002");
-            range = [from, (starts.find((x) => x > center) ?? last + 1) - 1];
-          }
-          if (a.resume && (!task || task.version !== sourceVersion)) throw stale();
-          const job = task = a.resume ? task : { id: uid(), path, version: sourceVersion, args: a, center, range };
-          job.stopped = false;
-          set({ searching: true, status: "\u6B63\u5728\u67E5\u627E\u76F8\u5173\u5185\u5BB9\u2026" });
-          const cancelled = () => began !== epoch || searchId !== searchEpoch || !isCurrent();
-          const progress = (r) => {
-            if (cancelled()) return;
-            job.result = r;
-            if (path === s.path) set({ search: { ...r, taskId: job.id } });
-          };
-          try {
-            do {
-              const result = await findPages2(source, a.query, { isCancelled: cancelled, stopped: () => job.stopped, progress, prior: job.result, range: job.range, center: job.center });
-              if (cancelled()) throw stale();
-              progress(result);
-              if (jobId || job.stopped || result.finished !== false) break;
-            } while (true);
-            return summary(job, 0);
-          } finally {
-            if (searchId === searchEpoch) set({ searching: false, status: "" });
-          }
-        }
-        const pages = pagesFor(a, turn.path === path ? turn : temp ? { page: 1 } : s, source.numPages);
-        set({ status: "\u6B63\u5728\u8BFB\u53D6\u7B2C " + pages.join("\u3001") + " \u9875" });
-        try {
-          const result = await readPages(source, pages, () => {
-            check();
-          });
-          check();
-          return { path, pages, ...result };
-        } finally {
-          if (began === epoch) set({ status: "" });
-        }
-      } finally {
-        if (temp) await dispose(source);
-      }
+      throw Error("\u672A\u77E5\u7684\u9605\u8BFB\u64CD\u4F5C\u3002");
     }
-    function summary(job, offset = 0) {
-      const r = job.result ?? { candidates: [] };
-      return { ...r, path: job.path, version: job.version, taskId: job.id, stopped: !!job.stopped, matches: r.candidates.length, candidates: r.candidates.slice(offset, offset + 16) };
-    }
-    const m = {
-      set,
-      call,
-      open,
-      run,
-      outline,
-      locate,
-      back,
-      cancelOpen,
-      retrySync: () => sync(),
-      snapshot: () => s,
-      subscribe: (f) => {
-        listeners.add(f);
-        return () => listeners.delete(f);
-      },
-      doc: () => doc,
-      async reveal() {
-        if (doc && !s.visible) {
-          set({ visible: true, panel: s.draft ? "marks" : null, viewRevision: s.viewRevision + 1 });
-          await sync();
-        }
-      },
-      async select(selection) {
-        if (s.draft) throw Error("\u8BF7\u5148\u4FDD\u5B58\u6216\u53D6\u6D88\u6279\u6CE8\u3002");
-        set({ selection, boxMode: false, activeMark: null, viewRevision: s.viewRevision + 1 });
-        await sync();
-      },
-      async scroll(anchor) {
-        set({ anchor });
-        await sync(true);
-      },
-      cancelExport: () => actions.cancelExport(),
-      async page(page) {
-        validPage(page, s.total);
-        position++;
-        searchEpoch++;
-        set({ page, searching: false, locationNotice: "", status: "" });
-        await sync();
-        return s;
-      },
-      close() {
-        if (s.draftUnsaved) throw Error("\u8BF7\u5148\u4FDD\u5B58\u6279\u6CE8\u3002");
-        actions.cancelExport();
-        cancelOpen();
-        set({ visible: false, panel: null, selection: null, viewRevision: s.viewRevision + 1 });
-        return sync();
-      },
-      async restore(show = () => {
-      }, isCurrent = () => true) {
-        if (doc || restoreStarted || s.loading) return;
-        restoreStarted = true;
-        try {
-          const value = JSON.parse(storage.getItem(key));
-          if (value?.path && !value.closed && isCurrent()) await open(value.path, show, void 0, { isCurrent, previous: value });
-        } catch (e) {
-          if (isCurrent()) set({ status: e.message });
-        }
-      }
-    };
-    const actions = markActions(m);
+    const m = { set, call, open, run, outline, locate, reveal, close, cancelOpen, sync, retrySync: () => sync(), snapshot: () => s, subscribe: (f) => {
+      listeners.add(f);
+      return () => listeners.delete(f);
+    }, doc: () => doc, page: (page) => locate(page) };
     return m;
+  }
+
+  // page-layer.mjs
+  var layerCSS = `
+canvas.hiddenCanvasElement{display:none!important}
+.rd-text{position:absolute;inset:0;overflow:clip;line-height:1;transform-origin:0 0;--min-font-size:1;--text-scale-factor:calc(var(--total-scale-factor)*var(--min-font-size));--min-font-size-inv:calc(1 / var(--min-font-size));user-select:text;text-align:left;text-size-adjust:none}
+.rd-text :is(span,br){position:absolute;white-space:pre;color:transparent;cursor:text;transform-origin:0 0;font-size:calc(var(--text-scale-factor)*var(--font-height,0));transform:rotate(var(--rotate,0deg)) scaleX(var(--scale-x,1)) scale(var(--min-font-size-inv))}
+.rd-text ::selection{background:#569cff66;color:transparent}
+.rd-text[data-main-rotation='90']{transform:rotate(90deg) translateY(-100%)}.rd-text[data-main-rotation='180']{transform:rotate(180deg) translate(-100%,-100%)}.rd-text[data-main-rotation='270']{transform:rotate(270deg) translateX(-100%)}
+`;
+  function makePanels(React, TextLayer2) {
+    const { createElement: h, useRef, useEffect } = React;
+    function Layer({ m, s, frame }) {
+      const root = useRef(), text = useRef(), v = frame.view;
+      useEffect(() => {
+        let cancelled = false, layer;
+        const node = text.current;
+        if (!node) return;
+        node.replaceChildren();
+        node.style.setProperty("--total-scale-factor", String(v.scale * v.userUnit || v.scale));
+        async function render() {
+          const content = await frame.pdfPage.getTextContent();
+          if (cancelled) return;
+          layer = new TextLayer2({ textContentSource: content, container: node, viewport: v });
+          await layer.render();
+        }
+        render().catch(() => {
+          if (!cancelled) m.set({ status: "\u6587\u5B57\u5C42\u4E0D\u53EF\u7528\u3002" });
+        });
+        return () => {
+          cancelled = true;
+          try {
+            layer?.cancel();
+          } catch {
+          }
+          queueMicrotask(() => {
+            try {
+              TextLayer2.cleanup();
+            } catch {
+            }
+          });
+        };
+      }, [frame, s.focusId]);
+      return h("div", { ref: root, style: { position: "absolute", inset: 0 } }, h("div", { className: "rd-text", ref: text }));
+    }
+    return { Layer };
   }
 
   // ui.mjs
   function createReaderUI(React, model, show, TextLayer2) {
-    const { Layer, Marks } = makePanels(React, TextLayer2);
+    const { Layer } = makePanels(React, TextLayer2);
     const { createElement: h, useEffect, useRef, useState, useSyncExternalStore } = React;
     const css = `
 .rd{--bg:var(--dsw-alias-bg-base,Canvas);--line:var(--dsw-alias-border-l1,#8885);--hover:var(--dsw-alias-interactive-bg-hover,#8882);--accent:var(--dsw-alias-link,LinkText);--shadow:var(--dsw-elevation-panel,0 4px 20px #0002);height:100%;display:flex;flex-direction:column;min-width:0;font-size:13px;line-height:1.5;color:var(--dsw-alias-label-primary,CanvasText);background:var(--bg);container-type:inline-size;position:relative;isolation:isolate}
@@ -26803,9 +26123,9 @@ canvas.hiddenCanvasElement{display:none!important}
 .rd button:hover:not(:disabled),.rd button:is([aria-pressed=true],[aria-expanded=true],[aria-current=page]){background:var(--hover)}.rd button:active:not(:disabled){box-shadow:inset 0 0 0 1px currentColor}.rd button:disabled{opacity:.4;cursor:default}.rd :focus-visible{outline:2px solid currentColor;outline-offset:-2px}.rd svg{width:16px;height:16px;flex:none}
 .rd :is(input,select,textarea){background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:5px 8px}.rd select{padding-inline:4px}.rd input.rd-page{width:46px;text-align:center;padding-inline:2px}.rd small,.rd-muted{font-size:12px;color:var(--dsw-alias-label-secondary,inherit)}
 .rd-bar{padding:8px;gap:8px;border-bottom:1px solid var(--line);flex-wrap:wrap}.rd-group{gap:2px;flex-wrap:wrap}.rd-tools{margin-left:auto}.rd-bar small{font-variant-numeric:tabular-nums;white-space:nowrap}.rd-zoom{border-inline:1px solid var(--line);padding-inline:8px}
-.rd-menu{position:absolute;right:8px;top:46px;z-index:5;max-height:calc(100% - 48px);max-width:calc(100% - 16px);overflow:auto;display:grid;gap:4px;padding:8px;border:1px solid var(--line);border-radius:8px;box-shadow:var(--shadow);background:var(--dsw-alias-bg-popup,var(--bg))}.rd-menu>button{justify-content:flex-start}.rd-menu form{border-top:1px solid var(--line);padding-top:8px;width:184px}
-.rd-main{flex:1;min-height:0;position:relative;display:flex;overflow:hidden}.rd-paper{flex:1;overflow:auto;overflow-anchor:none;scrollbar-gutter:stable;padding:16px;background:color-mix(in srgb,currentColor 4%,transparent)}.rd-sheet{position:relative;width:max-content;margin:auto}.rd canvas{display:block;max-width:none;box-shadow:var(--shadow)}.rd-hit{position:absolute;pointer-events:none;background:color-mix(in srgb,var(--accent) 20%,transparent);border-bottom:2px solid var(--accent)}
-.rd-side{width:264px;max-width:100%;overflow:auto;border-right:1px solid var(--line);padding:0 12px 16px;background:var(--bg);flex:none;overflow-wrap:anywhere}.rd-side header{position:sticky;top:0;background:var(--bg);justify-content:space-between;padding:8px 0;z-index:1}.rd-side h3{font-size:14px;margin:0}.rd-side form,.rd-menu form,.rd label{display:flex;flex-direction:column;gap:8px}.rd label{gap:4px}.rd-result{padding:8px 0;border-bottom:1px solid var(--line)}.rd-result p{margin:4px 8px;white-space:pre-wrap}.rd button.rd-item{justify-content:flex-start;width:100%;white-space:normal;text-align:left;overflow-wrap:anywhere}.rd button[aria-current=page]{box-shadow:inset 3px 0 var(--accent);font-weight:600}.rd mark{color:inherit;background:color-mix(in srgb,var(--accent) 18%,transparent);text-decoration:underline;font-weight:600}.rd-side .rd-row>.rd-item{flex:1 1 0;width:0}.rd-side .rd-row>button[aria-label="\u4E66\u7B7E\u66F4\u591A\u64CD\u4F5C"]{flex:0 0 32px;width:32px;padding:4px}.rd-side button[aria-label="\u4E66\u7B7E\u66F4\u591A\u64CD\u4F5C"] .rd-label{display:none}.rd-side ul{padding:0;list-style:none;margin:0}.rd-side ul ul{margin-left:12px;border-left:1px solid var(--line)}.rd-side summary{cursor:pointer;padding:6px}
+.rd-menu{position:absolute;right:8px;top:46px;z-index:5;max-height:calc(100% - 48px);max-width:calc(100% - 16px);overflow:auto;display:grid;gap:4px;padding:8px;border:1px solid var(--line);border-radius:8px;box-shadow:var(--shadow);background:var(--dsw-alias-bg-popup,var(--bg))}.rd-menu>button{justify-content:flex-start}
+.rd-main{flex:1;min-height:0;position:relative;display:flex;overflow:hidden}.rd-paper{flex:1;overflow:auto;overflow-anchor:none;scrollbar-gutter:stable;padding:16px;background:color-mix(in srgb,currentColor 4%,transparent)}.rd-sheet{position:relative;width:max-content;margin:auto}.rd canvas{display:block;max-width:none;box-shadow:var(--shadow)}
+.rd-side{width:264px;max-width:100%;overflow:auto;border-right:1px solid var(--line);padding:0 12px 16px;background:var(--bg);flex:none;overflow-wrap:anywhere}.rd-side header{position:sticky;top:0;background:var(--bg);justify-content:space-between;padding:8px 0;z-index:1}.rd-side h3{font-size:14px;margin:0}.rd-side form,.rd label{display:flex;flex-direction:column;gap:8px}.rd label{gap:4px}.rd-result{padding:8px 0;border-bottom:1px solid var(--line)}.rd-result p{margin:4px 8px;white-space:pre-wrap}.rd button.rd-item{justify-content:flex-start;width:100%;white-space:normal;text-align:left;overflow-wrap:anywhere}.rd button[aria-current=page]{box-shadow:inset 3px 0 var(--accent);font-weight:600}.rd-side .rd-row>.rd-item{flex:1 1 0;width:0}.rd-side .rd-row>button[aria-label="\u4E66\u7B7E\u66F4\u591A\u64CD\u4F5C"]{flex:0 0 32px;width:32px;padding:4px}.rd-side button[aria-label="\u4E66\u7B7E\u66F4\u591A\u64CD\u4F5C"] .rd-label{display:none}.rd-side ul{padding:0;list-style:none;margin:0}.rd-side ul ul{margin-left:12px;border-left:1px solid var(--line)}.rd-side summary{cursor:pointer;padding:6px}
 .rd-foot{min-height:36px;padding:4px 8px;border-top:1px solid var(--line);font-size:12px;flex-wrap:wrap;overflow-wrap:anywhere}.rd-status{flex:1 1 100px}.rd-error{color:var(--dsw-alias-state-error-primary,inherit);font-weight:600}.rd-empty{margin:auto;max-width:300px;text-align:center;padding:40px 16px}.rd-empty h2{font-size:18px;font-weight:500}.rd-empty button{margin:auto}.rd button.rd-primary{border:1px solid var(--line)}.rd-mask{display:none}
 @container (max-width:990px){.rd-bar .rd-label{display:none}}
 @container (max-width:620px){.rd-side{position:absolute;inset:0 auto 0 0;z-index:3;width:min(300px,90%);box-shadow:var(--shadow)}.rd-mask{display:block;position:absolute;inset:0;background:var(--dsw-alias-bg-mask-1,#0005);z-index:2}.rd-bar{gap:2px;padding:8px 4px}.rd-paper{padding:12px}.rd-group{gap:0}}
@@ -26840,14 +26160,8 @@ canvas.hiddenCanvasElement{display:none!important}
 .rd:has(.rd-empty) .rd-bar{display:none}
 .rd textarea{min-height:84px;resize:vertical}.rd :is(input,textarea,select):disabled{opacity:.5;cursor:default}.rd :is(input,textarea,select)[aria-invalid=true]{border-color:var(--dsw-alias-state-error-primary)}.rd :is(input,textarea,select):focus-visible{outline:2px solid var(--dsw-alias-label-secondary);outline-offset:2px}@media(pointer:coarse){.rd button{min-height:40px}}
 `;
-    const icons = { marks: "M4 4h16v13H9l-5 4z M8 8h8 M8 12h5", box: "M3 8V3h5 M16 3h5v5 M21 16v5h-5 M8 21H3v-5 M8 8h8v8H8z", file: "M5 2h9l6 6v14H5z M14 2v6h6 M9 13h7 M9 17h5", refresh: "M20 10a8 8 0 1 0-1 7 M20 4v6h-6", book: "M12 6C9 4 6 4 2 5v14q6-2 10 0 4-2 10 0V5q-6-1-10 1v13", prev: "m15 18-6-6 6-6", next: "m9 18 6-6-6-6", search: "M21 21l-5-5 M19 10a9 9 0 1 1-18 0 9 9 0 0 1 18 0", bookmark: "M6 3h12v18l-6-4-6 4z", open: "M3 7h7l2-3h9v15H3z", quote: "M8 5H3v7h5V5zm0 7c0 5-5 6-5 6 M21 5h-5v7h5V5zm0 7c0 5-5 6-5 6", close: "m6 6 12 12 M6 18 18 6", outline: "M8 5h13 M8 12h13 M8 19h13 M3 5h1 M3 12h1 M3 19h1", more: "M5 12h1 M11 12h1 M17 12h1", back: "M9 4 4 9l5 5 M4 9h10a6 6 0 0 1 0 12" };
+    const icons = { file: "M5 2h9l6 6v14H5z M14 2v6h6 M9 13h7 M9 17h5", refresh: "M20 10a8 8 0 1 0-1 7 M20 4v6h-6", book: "M12 6C9 4 6 4 2 5v14q6-2 10 0 4-2 10 0V5q-6-1-10 1v13", prev: "m15 18-6-6 6-6", next: "m9 18 6-6-6-6", search: "M21 21l-5-5 M19 10a9 9 0 1 1-18 0 9 9 0 0 1 18 0", bookmark: "M6 3h12v18l-6-4-6 4z", open: "M3 7h7l2-3h9v15H3z", close: "m6 6 12 12 M6 18 18 6", outline: "M8 5h13 M8 12h13 M8 19h13 M3 5h1 M3 12h1 M3 19h1", more: "M5 12h1 M11 12h1 M17 12h1" };
     const icon = (name) => h("svg", { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true }, h("path", { d: icons[name] }));
-    const highlighted = (text, terms = []) => {
-      const words = [...new Set(terms.filter((t) => typeof t === "string" && t))].sort((a, b) => b.length - a.length);
-      if (!words.length) return text;
-      const re = new RegExp("(" + words.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|") + ")", "giu");
-      return String(text ?? "").split(re).map((t, i) => i % 2 ? h("mark", { key: i }, t) : t);
-    };
     function PDFPicker({ m, path, disabled, choose }) {
       const [query, setQuery] = useState(""), [revision, refresh] = useState(0);
       const [result, setResult] = useState({ files: [], loading: true });
@@ -26855,7 +26169,7 @@ canvas.hiddenCanvasElement{display:none!important}
         const controller = new AbortController(), { signal } = controller;
         setResult((prev) => ({ ...prev, loading: true, error: false }));
         m.call("list", { currentPath: path }, signal).then((data) => {
-          if (!signal.aborted) setResult(data);
+          if (!signal.aborted) setResult({ files: Array.isArray(data?.files) ? data.files : [], skipped: data?.skipped || 0 });
         }).catch(() => {
           if (!signal.aborted) setResult({ files: [], error: true });
         });
@@ -26896,16 +26210,16 @@ canvas.hiddenCanvasElement{display:none!important}
         })
       );
     }
-    return function Reader({ sessionId, inputActions }) {
-      const m = model(sessionId), s = useSyncExternalStore(m.subscribe, m.snapshot), root = useRef(), box = useRef(), canvas = useRef(), trigger = useRef(), jump = useRef(), aside = useRef(), menuButton = useRef(), menuBox = useRef(), menuTrigger = useRef(), painted = useRef();
-      const [frame, setFrame] = useState(null), [scope, setScope] = useState("all"), [pageRange2, setPageRange] = useState(["1", "1"]), [size, setSize] = useState([0, 0]), [narrow, setNarrow] = useState(false), [query, setQuery] = useState(""), [title, setTitle] = useState(""), [note, setNote] = useState(""), [editing, setEditing] = useState(null), [undo, setUndo] = useState(null), [error, setError] = useState(""), [busy, setBusy] = useState(false), [menu, setMenu] = useState(null), [range, setRange] = useState(["1", "1"]), [percent, setPercent] = useState(null), [renderError, setRenderError] = useState(""), [revision, setRevision] = useState(0), [rendering, setRendering] = useState(false);
+    return function Reader({ sessionId }) {
+      const m = model(sessionId), s = useSyncExternalStore(m.subscribe, m.snapshot), root = useRef(), box = useRef(), canvas = useRef(), trigger = useRef(), jump = useRef(), aside = useRef(), menuBox = useRef(), menuTrigger = useRef(), painted = useRef();
+      const [frame, setFrame] = useState(null), [size, setSize] = useState([0, 0]), [narrow, setNarrow] = useState(false), [title, setTitle] = useState(""), [note, setNote] = useState(""), [editing, setEditing] = useState(null), [error, setError] = useState(""), [busy, setBusy] = useState(false), [menu, setMenu] = useState(null), [percent, setPercent] = useState(null), [renderError, setRenderError] = useState(""), [revision, setRevision] = useState(0), [rendering, setRendering] = useState(false);
       const work = async (fn) => {
         setError("");
         setBusy(true);
         try {
           return await fn();
         } catch (e) {
-          setError(e.message || String(e));
+          setError(e?.message || String(e));
         } finally {
           setBusy(false);
         }
@@ -26917,28 +26231,22 @@ canvas.hiddenCanvasElement{display:none!important}
       const close = () => {
         m.set({ panel: null });
         if (trigger.current?.isConnected) trigger.current.focus();
-        else menuButton.current?.focus();
       };
       const panel = (name, e) => {
-        if (s.draft && name !== "marks") {
-          m.set({ panel: "marks" });
-          setError("\u8BF7\u5148\u4FDD\u5B58\u6216\u53D6\u6D88\u6279\u6CE8\u3002");
-          return;
-        }
-        trigger.current = e?.currentTarget || menuButton.current;
+        trigger.current = e?.currentTarget || trigger.current;
         setMenu(null);
         m.set({ panel: s.panel === name ? null : name });
       };
-      const toggleMenu = (name, e) => {
+      const toggleMenu = (id, e) => {
         menuTrigger.current = e.currentTarget;
-        setMenu(menu === name ? null : name);
+        setMenu(menu === id ? null : id);
       };
       const button = (label, fn, ic, disabled = false, extra = {}) => h("button", { type: "button", onClick: fn, disabled, title: label, "aria-label": label, ...extra }, ic && icon(ic), h("span", { className: ic ? "rd-label" : void 0 }, label));
-      const locate = (page, meta = {}) => m.locate ? m.locate(page, meta) : m.page(page);
+      const locate = (page, meta = {}) => m.locate(page, meta);
       const bookmarks = async (target = m.snapshot()) => {
         const r = await m.call("bookmark", { args: { action: "bookmark_list", path: target.path }, view: target });
-        if (m.snapshot().path === target.path) m.set({ bookmarks: r.bookmarks });
-        return r.bookmarks;
+        if (m.snapshot().path === target.path) m.set({ bookmarks: Array.isArray(r?.bookmarks) ? r.bookmarks : [] });
+        return r?.bookmarks ?? [];
       };
       const bookmark = async (args, target = m.snapshot()) => {
         const r = await m.call("bookmark", { args: { path: target.path, ...args }, view: target });
@@ -26968,32 +26276,6 @@ canvas.hiddenCanvasElement{display:none!important}
         if (el && (root.current?.contains(document.activeElement) || document.activeElement === document.body)) el.focus();
       }, [s.panel]);
       useEffect(() => {
-        const el = box.current;
-        if (!el || !frame || frame.doc !== m.doc() || frame.page !== s.page) return;
-        let timer, intent = false;
-        const mark = () => {
-          intent = true;
-        };
-        const scroll = () => {
-          if (!intent) return;
-          clearTimeout(timer);
-          timer = setTimeout(() => {
-            intent = false;
-            if (m.doc() !== frame.doc || m.snapshot().page !== frame.page || !m.snapshot().visible) return;
-            const r = canvas.current?.getBoundingClientRect(), b = el.getBoundingClientRect();
-            if (r) void work(() => m.scroll(frame.view.convertToPdfPoint(Math.max(0, b.left - r.left), Math.max(0, b.top - r.top))));
-          }, 250);
-        };
-        const events = ["wheel", "touchmove", "pointerdown", "keydown"];
-        for (const event of events) el.addEventListener(event, mark);
-        el.addEventListener("scroll", scroll);
-        return () => {
-          clearTimeout(timer);
-          for (const event of events) el.removeEventListener(event, mark);
-          el.removeEventListener("scroll", scroll);
-        };
-      }, [frame, s.page]);
-      useEffect(() => {
         if (menu) menuBox.current?.querySelector("button,input")?.focus();
       }, [menu]);
       useEffect(() => {
@@ -27005,7 +26287,6 @@ canvas.hiddenCanvasElement{display:none!important}
         return () => document.removeEventListener("pointerdown", outside);
       }, [menu]);
       useEffect(() => {
-        setUndo(null);
         setEditing(null);
         setError("");
         setMenu(null);
@@ -27041,9 +26322,8 @@ canvas.hiddenCanvasElement{display:none!important}
               el.scrollLeft = anchor.left * v.width / anchor.width;
               el.scrollTop = anchor.top * v.height / anchor.height;
             } else {
-              const [x, y] = s.anchor ? v.convertToViewportPoint(...s.anchor) : [0, 0];
-              el.scrollLeft = x;
-              el.scrollTop = y;
+              el.scrollLeft = 0;
+              el.scrollTop = 0;
             }
             setRendering(false);
           } catch (e) {
@@ -27059,17 +26339,6 @@ canvas.hiddenCanvasElement{display:none!important}
           task?.cancel();
         };
       }, [s.path, s.version, s.page, s.zoom, s.fit, m.doc(), size[0], size[1], narrow, revision]);
-      const quote = (pages) => {
-        const snap = m.snapshot();
-        if (!pages.length || pages.length > 4 || pages.some((p) => !Number.isInteger(p) || p < 1 || p > snap.total)) {
-          setError("\u8BF7\u8F93\u5165\u6709\u6548\u6587\u4EF6\u9875\u5E8F\uFF0C\u6BCF\u6B21\u6700\u591A\u5F15\u7528 4 \u9875\u3002");
-          return;
-        }
-        const { text, summary } = pagesQuote({ path: snap.path, version: snap.version, pages });
-        if (inputActions?.insertQuote?.(text, summary)) {
-          dismissMenu();
-        } else setError("\u8BF7\u5207\u6362\u5230\u666E\u901A\u5BF9\u8BDD\u6A21\u5F0F\u518D\u5F15\u7528\u9875\u9762\u3002");
-      };
       const submitJump = (e) => {
         e.preventDefault();
         const n = Number(jump.current.value.trim());
@@ -27096,31 +26365,6 @@ canvas.hiddenCanvasElement{display:none!important}
       } });
       if (s.panel === "open") side = picker;
       if (s.panel === "outline") side = s.outline?.length ? outline(s.outline) : h("p", { className: "rd-muted" }, busy ? "\u8BFB\u53D6\u76EE\u5F55\u4E2D\u2026" : "\u65E0\u5185\u5D4C\u76EE\u5F55");
-      if (s.panel === "marks") side = h(Marks, { m, s, work, busy, close, narrow });
-      if (s.panel === "search") side = h(
-        "div",
-        null,
-        h(
-          "form",
-          { onSubmit: (e) => {
-            e.preventDefault();
-            void work(() => m.run({ action: "find", query, scope, start: Number(pageRange2[0]), end: Number(pageRange2[1]) }, m.snapshot()));
-          } },
-          h("select", { "aria-label": "\u67E5\u627E\u8303\u56F4", value: scope, onChange: (e) => setScope(e.target.value) }, Object.entries({ all: "\u5168\u4E66", near: "\u9644\u8FD1\u5404\u4E94\u9875", chapter: "\u5F53\u524D\u7AE0\u8282", range: "\u6307\u5B9A\u9875\u6BB5" }).map(([k, v]) => h("option", { key: k, value: k }, v))),
-          scope === "range" && h("div", { className: "rd-row" }, pageRange2.map((value, i) => h("input", { key: i, value, type: "number", min: 1, max: s.total, "aria-label": i ? "\u672B\u9875" : "\u8D77\u9875", onChange: (e) => setPageRange(pageRange2.map((x, j) => j === i ? e.target.value : x)) }))),
-          h("label", null, "\u539F\u6587\u5173\u952E\u8BCD", h("input", { "aria-label": "\u641C\u7D22\u5173\u952E\u8BCD", value: query, onChange: (e) => setQuery(e.target.value), placeholder: "\u4F8B\u5982 bridge memory", maxLength: 500, required: true })),
-          h("button", { type: "submit", className: "rd-primary", disabled: busy || !!s.searching }, s.searching ? "\u6B63\u5728\u67E5\u627E\u2026" : "\u67E5\u627E")
-        ),
-        s.searching && button("\u505C\u6B62\u67E5\u627E", () => m.run({ action: "find_stop" }, s).catch((e) => setError(e.message))),
-        !s.searching && s.search?.finished === false && button("\u7EE7\u7EED\u67E5\u627E", () => work(() => m.run({ action: "find_resume", taskId: s.search.taskId }, s))),
-        query.trim() && s.marks.filter((x) => (x.text + " " + x.note).toLowerCase().includes(query.toLowerCase())).map((x) => button("\u6279\u6CE8 \xB7 \u7B2C " + x.page + " \u9875", () => work(() => m.run({ action: "annotation_open", id: x.id }, s)), null, false, { key: x.id })),
-        s.search ? h(
-          "div",
-          { "aria-busy": !!s.searching },
-          h("p", { className: "rd-muted" }, "\u201C" + s.search.query + "\u201D \xB7 \u5DF2\u68C0\u67E5 " + s.search.searchedPages + " / " + s.search.total + " \u9875" + (s.search.complete ? "" : " \xB7 \u90E8\u5206\u9875\u9762\u672A\u8986\u76D6") + " \xB7 \u8303\u56F4 " + s.search.range.join("\u2013") + " \xB7 \u65E0\u6587\u5B57 " + s.search.empty.length + " \u9875 \xB7 \u5931\u8D25 " + s.search.failed.length + " \u9875 \xB7 \u4EC5\u67E5\u6587\u5B57\u5C42"),
-          !s.search.textLayer ? h("p", null, "\u65E0\u53EF\u641C\u7D22\u6587\u5B57\uFF0C\u53EF\u8BA9 AI \u770B\u56FE\u67E5\u627E\u3002") : !s.search.candidates.length ? h("p", null, "\u5DF2\u68C0\u67E5\u8303\u56F4\u5185\u672A\u627E\u5230\u5339\u914D\u5185\u5BB9") : s.search.candidates.map((c) => h("article", { key: c.hitId || c.page, className: "rd-result" }, button("\u7B2C " + c.page + " \u9875" + (s.page === c.page ? " \xB7 \u5F53\u524D\u67E5\u770B" : ""), () => work(() => locate(c.page, { source: "search", query: c.term || c.matched[0], occurrence: c.occurrence })), null, false, { className: "rd-item", "aria-current": s.page === c.page ? "page" : void 0 }), h("p", null, highlighted(c.snippet, c.matched))))
-        ) : h("p", { className: "rd-muted" }, "\u6309\u539F\u6587\u5173\u952E\u8BCD\u641C\u7D22")
-      );
       if (s.panel === "bookmarks") side = h("div", null, button("\u65B0\u589E\u4E66\u7B7E", () => {
         setEditing(null);
         setTitle("\u7B2C " + s.page + " \u9875");
@@ -27136,24 +26380,8 @@ canvas.hiddenCanvasElement{display:none!important}
           setEditing(null);
         });
       } }, h("label", null, "\u4E66\u7B7E\u6807\u9898", h("input", { "aria-label": "\u4E66\u7B7E\u6807\u9898", value: title, onChange: (e) => setTitle(e.target.value), required: true, maxLength: 200 })), h("label", null, "\u5907\u6CE8\uFF08\u53EF\u9009\uFF09", h("textarea", { "aria-label": "\u4E66\u7B7E\u5907\u6CE8", value: note, onChange: (e) => setNote(e.target.value), rows: 4, maxLength: 2e3 })), h("small", null, "\u6587\u4EF6\u9875\u5E8F \xB7 \u7B2C " + (editing?.page || s.page) + " \u9875"), h("button", { type: "submit", className: "rd-primary", disabled: busy }, "\u4FDD\u5B58\u4E66\u7B7E"));
-      let popup = null;
-      if (menu === "more") popup = h("div", null, narrow && zoomControls(), button("\u5BFC\u51FA\u5E26\u6279\u6CE8\u7684 PDF", () => {
-        dismissMenu();
-        void work(() => m.run({ action: "export" }, s));
-      }, "open", busy || s.exporting), s.canUndo && button("\u64A4\u9500\u6807\u8BB0\u64CD\u4F5C", () => {
-        dismissMenu();
-        void work(() => m.run({ action: "undo" }, s));
-      }, "back", busy));
-      if (menu === "quote") popup = h("div", null, button("\u5F15\u7528\u5F53\u524D\u9875", () => quote([s.page]), "quote"), button("\u5F15\u7528\u4E0A\u4E00\u9875\u548C\u672C\u9875", () => quote([s.page - 1, s.page]), null, s.page < 2), h("form", { onSubmit: (e) => {
-        e.preventDefault();
-        const a = Number(range[0]), b = Number(range[1]);
-        if (!Number.isInteger(a) || !Number.isInteger(b) || a < 1 || b < a || b > s.total || b - a >= 4) {
-          setError("\u8303\u56F4\u9700\u5728\u6587\u4EF6\u9875\u5E8F\u5185\uFF0C\u8D77\u59CB\u9875\u4E0D\u5927\u4E8E\u7ED3\u675F\u9875\uFF0C\u6BCF\u6B21\u6700\u591A 4 \u9875\u3002");
-          return;
-        }
-        quote(Array.from({ length: b - a + 1 }, (_, i) => a + i));
-      } }, h("label", null, "\u8D77\u59CB\u9875", h("input", { "aria-label": "\u8D77\u59CB\u9875", inputMode: "numeric", value: range[0], onChange: (e) => setRange([e.target.value, range[1]]) })), h("label", null, "\u7ED3\u675F\u9875", h("input", { "aria-label": "\u7ED3\u675F\u9875", inputMode: "numeric", value: range[1], onChange: (e) => setRange([range[0], e.target.value]) })), h("small", null, "\u6700\u591A\u5F15\u7528 4 \u9875\u3002"), h("button", { type: "submit" }, "\u5F15\u7528\u8303\u56F4")));
       const chosen = s.bookmarks?.find((b) => b.id === menu);
+      let popup = null;
       if (chosen) popup = h("div", null, button("\u7F16\u8F91", () => {
         setEditing({ ...chosen, path: s.path });
         setTitle(chosen.title);
@@ -27163,19 +26391,10 @@ canvas.hiddenCanvasElement{display:none!important}
       }), button("\u5220\u9664", () => {
         const target = m.snapshot();
         dismissMenu();
-        void work(async () => {
-          const r = await bookmark({ action: "bookmark_remove", id: chosen.id }, target);
-          if (r.removed) setUndo({ ...chosen, path: target.path });
-        });
+        void work(() => bookmark({ action: "bookmark_remove", id: chosen.id }, target));
       }, null, busy));
       const keyDown = (e) => {
         if (e.key === "Escape") {
-          if (!s.panel && !menu && (s.boxMode || s.selection)) {
-            e.preventDefault();
-            e.stopPropagation();
-            void work(() => m.select(null));
-            return;
-          }
           if (menu) {
             e.preventDefault();
             e.stopPropagation();
@@ -27190,7 +26409,7 @@ canvas.hiddenCanvasElement{display:none!important}
           }
         }
         if (e.key === "Tab" && (s.panel && narrow || menu)) {
-          const scope2 = menu ? menuBox.current : aside.current, els = [...scope2?.querySelectorAll("button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),summary") || []].filter((el) => el.getClientRects().length), first = els[0], last = els.at(-1);
+          const scope = menu ? menuBox.current : aside.current, els = [...scope?.querySelectorAll("button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),summary") || []].filter((el) => el.getClientRects().length), first = els[0], last = els.at(-1);
           if (els.length && (e.shiftKey && document.activeElement === first || !e.shiftKey && document.activeElement === last)) {
             e.preventDefault();
             (e.shiftKey ? last : first).focus();
@@ -27206,26 +26425,17 @@ canvas.hiddenCanvasElement{display:none!important}
       };
       const syncFailed = typeof s.syncStatus === "string" ? /error|fail|失败|未同步/i.test(s.syncStatus) : s.syncStatus?.error || s.syncStatus?.status === "error";
       return h("section", { ref: root, className: "rd", "aria-label": "PDF \u9605\u8BFB\u5668", onKeyDown: keyDown }, h("style", null, css + layerCSS), h("div", { className: "rd-bar", role: "toolbar", "aria-label": "\u9605\u8BFB\u64CD\u4F5C" }, h("form", { className: "rd-group", onSubmit: submitJump, "aria-label": "\u9875\u7801\u5BFC\u822A" }, button("\u4E0A\u4E00\u9875", () => work(() => locate(s.page - 1, { source: "toolbar" })), "prev", !s.total || s.page === 1), h("input", { key: s.path, ref: jump, className: "rd-page", "aria-label": "\u9875\u7801", defaultValue: s.page, inputMode: "numeric", onBlur: () => {
-        jump.current.value = m.snapshot().page;
-        jump.current.removeAttribute("aria-invalid");
+        if (jump.current) {
+          jump.current.value = m.snapshot().page;
+          jump.current.removeAttribute("aria-invalid");
+        }
       }, disabled: !s.total }), h("small", null, "/ " + s.total), button("\u4E0B\u4E00\u9875", () => work(() => locate(s.page + 1, { source: "toolbar" })), "next", !s.total || s.page === s.total)), !narrow && h("div", { className: "rd-group rd-zoom" }, zoomControls()), h("div", { className: "rd-group rd-tools", role: "group", "aria-label": "\u9605\u8BFB\u8F85\u52A9" }, button("\u5207\u6362 PDF", (e) => panel("open", e), "open", !s.total, { "aria-pressed": s.panel === "open" }), button("\u76EE\u5F55", (e) => {
         panel("outline", e);
         if (s.panel !== "outline") void work(() => m.outline?.());
-      }, "outline", !s.total, { "aria-pressed": s.panel === "outline" }), button("\u641C\u7D22", (e) => panel("search", e), "search", !s.total, { "aria-pressed": s.panel === "search" }), button("\u4E66\u7B7E", (e) => {
+      }, "outline", !s.total, { "aria-pressed": s.panel === "outline" }), button("\u4E66\u7B7E", (e) => {
         panel("bookmarks", e);
         if (s.panel !== "bookmarks") void work(bookmarks);
-      }, "bookmark", !s.total, { "aria-pressed": s.panel === "bookmarks" }), button("\u5F15\u7528\u5F53\u524D\u9875", () => quote([s.page]), "quote", !s.total), button("\u5F15\u7528\u9009\u9879", (e) => {
-        setRange([String(s.page), String(s.page)]);
-        toggleMenu("quote", e);
-      }, "next", !s.total, { "aria-expanded": menu === "quote" }), button("\u6279\u6CE8\u4E0E\u9AD8\u4EAE", (e) => {
-        panel("marks", e);
-        if (s.panel !== "marks") void work(() => m.run({ action: "annotation_list" }, s));
-      }, "marks", !s.total, { "aria-pressed": s.panel === "marks" }), button("\u6846\u9009\u533A\u57DF", () => {
-        m.set({ boxMode: !s.boxMode, selection: null, panel: null, activeMark: null });
-      }, "box", !s.total || !!s.draft, { "aria-pressed": !!s.boxMode }), button("\u66F4\u591A\u64CD\u4F5C", (e) => toggleMenu("more", e), "more", false, { ref: menuButton, "aria-expanded": menu === "more" }))), popup && h("div", { className: "rd-menu", ref: menuBox, role: "dialog", "aria-label": menu === "quote" ? "\u5F15\u7528\u9009\u9879" : menu === "more" ? "\u66F4\u591A\u64CD\u4F5C" : "\u4E66\u7B7E\u66F4\u591A\u64CD\u4F5C" }, popup), h("div", { className: "rd-main" }, side && h("div", { className: "rd-mask", "aria-hidden": true, onClick: close }), side && h("aside", { ref: aside, className: "rd-side", "aria-label": "\u9605\u8BFB\u8F85\u52A9\u9762\u677F", role: narrow ? "dialog" : void 0, "aria-modal": narrow || void 0 }, h("header", { className: "rd-row" }, h("h3", null, { marks: "\u6279\u6CE8\u4E0E\u9AD8\u4EAE", open: "\u5DE5\u4F5C\u533A PDF", outline: "\u76EE\u5F55", search: "\u67E5\u627E\u5185\u5BB9", bookmarks: "\u4E66\u7B7E", save: editing ? "\u7F16\u8F91\u4E66\u7B7E" : "\u4FDD\u5B58\u4F4D\u7F6E" }[s.panel]), button("\u5173\u95ED\u9762\u677F", close, "close")), side), h("div", { ref: box, className: "rd-paper", tabIndex: 0, "aria-label": "\u9605\u8BFB\u9875\u9762", "aria-busy": !!s.loading || rendering }, s.total ? h("div", { className: "rd-sheet" }, h("canvas", { ref: canvas, role: "img", "aria-label": "PDF \u7B2C " + s.page + " \u9875" }), frame && frame.doc === m.doc() && frame.page === s.page && h(Layer, { key: s.path + s.page, m, s, frame, work, inputActions, busy })) : h("div", { className: "rd-empty" }, icon("book"), h("h2", null, "\u5F00\u59CB\u9605\u8BFB"), h("p", { className: "rd-muted" }, "\u9009\u62E9\u4E00\u4EFD PDF\uFF0C\u6216\u544A\u8BC9 AI \u4F60\u60F3\u8BFB\u54EA\u4E00\u4EFD\u3002"), picker))), h("footer", { className: "rd-foot", role: "status", "aria-live": "polite" }, h("span", { className: "rd-status " + (error || renderError ? "rd-error" : "rd-muted") }, error || renderError || (s.loading ? "\u6253\u5F00\u4E2D\u2026" : rendering ? "\u52A0\u8F7D\u9875\u9762\u4E2D\u2026" : s.status || (s.total ? "\u7B2C " + s.page + " \u9875" + (s.pageLabels?.[s.page - 1] ? " \xB7 \u5370\u5237\u9875\u7801 " + s.pageLabels[s.page - 1] : "") + " \xB7 \u6587\u4EF6\u9875\u5E8F" + (s.locationNotice ? " \xB7 " + s.locationNotice : "") : ""))), s.exporting && button("\u53D6\u6D88\u5BFC\u51FA", () => m.cancelExport()), s.exportRequest && !s.receipt && button("\u6838\u5BF9\u5BFC\u51FA", () => work(() => m.run({ action: "export_status", requestId: s.exportRequest }, s))), s.receipt && s.receipt.size <= 64 * 1024 * 1024 && button("\u6253\u5F00\u526F\u672C", () => work(() => m.open(s.receipt.output, () => show(sessionId), 1, { remember: true }))), s.draft && s.panel !== "marks" && button("\u7EE7\u7EED\u7F16\u8F91\u6279\u6CE8", () => m.set({ panel: "marks" })), s.returnLocation && button("\u8FD4\u56DE\u4E0A\u6B21\u4F4D\u7F6E", () => work(() => m.back?.()), "back"), renderError && button("\u91CD\u8BD5\u6E32\u67D3", () => setRevision((n) => n + 1)), syncFailed && button("\u91CD\u8BD5\u540C\u6B65", () => work(() => m.retrySync?.())), s.loading && button("\u53D6\u6D88\u6253\u5F00", () => m.cancelOpen?.()), error && button("\u6E05\u9664\u63D0\u793A", () => setError("")), undo && button("\u64A4\u9500\u5220\u9664", () => work(async () => {
-        await bookmark({ action: "bookmark_add", path: undo.path, page: undo.page, title: undo.title, note: undo.note });
-        setUndo(null);
-      }))));
+      }, "bookmark", !s.total, { "aria-pressed": s.panel === "bookmarks" }))), popup && h("div", { className: "rd-menu", ref: menuBox, role: "dialog", "aria-label": "\u4E66\u7B7E\u66F4\u591A\u64CD\u4F5C" }, popup), h("div", { className: "rd-main" }, side && h("div", { className: "rd-mask", "aria-hidden": true, onClick: close }), side && h("aside", { ref: aside, className: "rd-side", "aria-label": "\u9605\u8BFB\u8F85\u52A9\u9762\u677F", role: narrow ? "dialog" : void 0, "aria-modal": narrow || void 0 }, h("header", { className: "rd-row" }, h("h3", null, { open: "\u5DE5\u4F5C\u533A PDF", outline: "\u76EE\u5F55", bookmarks: "\u4E66\u7B7E", save: editing ? "\u7F16\u8F91\u4E66\u7B7E" : "\u4FDD\u5B58\u4F4D\u7F6E" }[s.panel]), button("\u5173\u95ED\u9762\u677F", close, "close")), side), h("div", { ref: box, className: "rd-paper", tabIndex: 0, "aria-label": "\u9605\u8BFB\u9875\u9762", "aria-busy": !!s.loading || rendering }, s.total ? h("div", { className: "rd-sheet" }, h("canvas", { ref: canvas, role: "img", "aria-label": "PDF \u7B2C " + s.page + " \u9875" }), frame && frame.doc === m.doc() && frame.page === s.page && h(Layer, { key: s.path + s.page, m, s, frame })) : h("div", { className: "rd-empty" }, icon("book"), h("h2", null, "\u5F00\u59CB\u9605\u8BFB"), h("p", { className: "rd-muted" }, "\u9009\u62E9\u4E00\u4EFD PDF\uFF0C\u6216\u544A\u8BC9 AI \u4F60\u60F3\u8BFB\u54EA\u4E00\u4EFD\u3002"), picker))), h("footer", { className: "rd-foot", role: "status", "aria-live": "polite" }, h("span", { className: "rd-status " + (error || renderError ? "rd-error" : "rd-muted") }, error || renderError || (s.loading ? "\u6253\u5F00\u4E2D\u2026" : rendering ? "\u52A0\u8F7D\u9875\u9762\u4E2D\u2026" : s.status || (s.total ? "\u7B2C " + s.page + " \u9875" + (s.pageLabels?.[s.page - 1] ? " \xB7 \u5370\u5237\u9875\u7801 " + s.pageLabels[s.page - 1] : "") + " \xB7 \u6587\u4EF6\u9875\u5E8F" + (s.locationNotice ? " \xB7 " + s.locationNotice : "") : ""))), renderError && button("\u91CD\u8BD5\u6E32\u67D3", () => setRevision((n) => n + 1)), syncFailed && button("\u91CD\u8BD5\u540C\u6B65", () => work(() => m.retrySync?.())), s.loading && button("\u53D6\u6D88\u6253\u5F00", () => m.cancelOpen?.()), error && button("\u6E05\u9664\u63D0\u793A", () => setError(""))));
     };
   }
 
@@ -27258,7 +26468,7 @@ canvas.hiddenCanvasElement{display:none!important}
   // client.js
   GlobalWorkerOptions.workerSrc = "/ka-reading-worker";
   window.__ModuleLoader__.load({ id: "dsh-reading", factory(require2) {
-    const { createElement: h, useEffect, useRef, useSyncExternalStore } = require2("react"), models = /* @__PURE__ */ new Map();
+    const { createElement: h, useEffect, useSyncExternalStore } = require2("react"), models = /* @__PURE__ */ new Map();
     function model(sid) {
       if (models.has(sid)) return models.get(sid);
       const call = async (action, data = {}, signal) => {
@@ -27270,36 +26480,10 @@ canvas.hiddenCanvasElement{display:none!important}
       };
       const load = async (path) => {
         const v = await call("load", { path });
-        const { data, ...meta } = v;
-        return { ...meta, doc: await getDocument({ data: Uint8Array.from(atob(v.data), (c) => c.charCodeAt(0)), isEvalSupported: false }).promise, version: v.version };
+        const doc = await getDocument({ data: Uint8Array.from(atob(v.data), (c) => c.charCodeAt(0)), isEvalSupported: false }).promise;
+        return { doc, version: v.version, path: v.path };
       };
-      const readPages = async (source, pages, check) => {
-        const images = [], texts = [];
-        for (const n of pages) {
-          check();
-          const p = await source.getPage(n);
-          check();
-          const b = p.getViewport({ scale: 1 }), v = p.getViewport({ scale: Math.min(2, 1800 / Math.max(b.width, b.height)) }), c = document.createElement("canvas");
-          try {
-            c.width = Math.ceil(v.width);
-            c.height = Math.ceil(v.height);
-            await p.render({ canvasContext: c.getContext("2d"), viewport: v }).promise;
-            check();
-            images.push({ page: n, data: c.toDataURL("image/jpeg", 0.88).split(",")[1] });
-            texts.push({ page: n, text: (await p.getTextContent()).items.map((x) => x.str + " ").join("").slice(0, 18e3) });
-            check();
-          } finally {
-            c.width = c.height = 0;
-          }
-        }
-        return { images, texts };
-      };
-      const storage = { getItem: (key) => window.localStorage.getItem(key), setItem: (key, value) => window.localStorage.setItem(key, value) };
-      const m = createReaderModel({ call, load, findPages, readPages, storage, key: "dsh-reading:" + sid });
-      m.crop = async (selection) => {
-        const c = await cropPage(m.doc(), selection);
-        return { images: [{ page: selection.page, data: c.toDataURL("image/jpeg", 0.95).split(",")[1] }] };
-      };
+      const m = createReaderModel({ call, load });
       models.set(sid, m);
       return m;
     }
@@ -27354,7 +26538,6 @@ canvas.hiddenCanvasElement{display:none!important}
               if (!stopped) timer = setTimeout(poll, 650);
             }
           }
-          void m.restore(reveal, active);
           void poll();
           return () => {
             stopped = true;

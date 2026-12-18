@@ -1,7 +1,7 @@
-id: reading-P02-current-page
-title: 手动翻页后说“这一页”，读取的是当前可见页；收起阅读器
+﻿id: reading-P02-current-page
+title: 当前页、相对页与明确翻页，视图按发言时位置和委托行动
 plugins: [reading]
-covers: [P02, P03]
+covers: [P02]
 fixtures: [reading-demo.pdf]
 steps:
   - say: 打开 reading-demo.pdf。
@@ -9,27 +9,56 @@ steps:
       - {tool: reading_document, args: {action: open, path: reading-demo.pdf, page: 1}}
     expect:
       ui:
-        - {label: PDF 第 1 页}
+        - {role: img, name: PDF 第 1 页}
   - do:
-      - {click: {role: button, name: 下一页}}
       - {click: {role: button, name: 下一页}}
     expect:
       ui:
-        - {label: PDF 第 3 页}
-  - say: 翻译这一页。
+        - {role: img, name: PDF 第 2 页}
+        - {role: textbox, name: 页码, value: 2}
+  - say: 把前面一页翻译一下。
     script:
-      - {tool: reading_document, args: {action: state}}
+      - {tool: reading_document, args: {action: pages, relative: -1}}
+    expect:
+      initial_views: [reading]
+      tools:
+        - {name: reading_document, args: {action: pages, relative: -1}, result_contains: ['"page":1', 'A Walk Beside the River']}
+      ui:
+        - {role: img, name: PDF 第 2 页}
+        - {role: textbox, name: 页码, value: 2}
+      unchanged: [reading-demo.pdf]
+  - say: 这一页讲了什么？
+    script:
       - {tool: reading_document, args: {action: pages}}
     expect:
       tools:
-        - {name: reading_document, args: {action: pages}, result_contains: ['"pages":[3]']}
-      unchanged: [reading-demo.pdf]
-  - say: 收起阅读器。
+        - {name: reading_document, args: {action: pages}, result_contains: ['"page":2', 'The Ferry and the Bridge']}
+      ui:
+        - {role: img, name: PDF 第 2 页}
+  - say: 翻到下一页。
+    script:
+      - {tool: reading_document, args: {action: navigate, relative: 1}}
+    expect:
+      tools:
+        - {name: reading_document, args: {action: navigate, relative: 1}, result_contains: ['"page":3']}
+      ui:
+        - {role: img, name: PDF 第 3 页}
+        - {role: textbox, name: 页码, value: 3}
+  - say: 第 1 页讲了什么？
+    script:
+      - {tool: reading_document, args: {action: pages, page: 1}}
+    expect:
+      tools:
+        - {name: reading_document, args: {action: pages, page: 1}, result_contains: ['"page":1', 'A Walk Beside the River']}
+      ui:
+        - {role: img, name: PDF 第 3 页}
+        - {role: textbox, name: 页码, value: 3}
+  - say: 先收起来吧。
     script:
       - {tool: reading_document, args: {action: close}}
     expect:
       tools:
         - {name: reading_document, args: {action: close}}
       ui:
-        - {label: PDF 第 3 页, state: hidden}
+        - {role: img, name: PDF 第 3 页, state: hidden}
       unchanged: [reading-demo.pdf]
