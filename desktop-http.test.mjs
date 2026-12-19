@@ -88,7 +88,7 @@ test('request bodies survive multibyte UTF-8 split across chunks', async () => {
   const res = await httpPost(host.handler, null, {chunks: [bytes.subarray(0, split + 1), bytes.subarray(split + 1, split + 2), bytes.subarray(split + 2)]})
   assert.equal(res.status, 200)
   assert.deepEqual(res.json, {ok: true})
-  assert.deepEqual(JSON.parse(host.contextText({id: 'synthetic'}).split('\n')[1]), {path, page: 2})
+  assert.deepEqual(JSON.parse(host.contextText({id: 'synthetic'}).replace(/^Current PDF at user message: /, '')), {path, page: 2})
 })
 
 test('request bodies are limited to 14,000,000 UTF-8 bytes across chunks', async () => {
@@ -158,10 +158,10 @@ test('view snapshots feed context and load follows the minimal closed loop', asy
   let res = await send({action: 'view', path: 'book.pdf', page: 2, total: 5, version: 'v1', visible: true, viewRevision: 4, selection: {page: 2, kind: 'text'}, activeMark: 'mark-1', junk: 'ignored'})
   assert.deepEqual(res.json, {ok: true})
   assert.equal(res.headers['cache-control'], 'no-store')
-  assert.deepEqual(JSON.parse(host.contextText({id: 'synthetic'}).split('\n')[1]), {path: 'book.pdf', page: 2})
+  assert.deepEqual(JSON.parse(host.contextText({id: 'synthetic'}).replace(/^Current PDF at user message: /, '')), {path: 'book.pdf', page: 2})
   host.emit('agent/inbox/claimed', {agent: {session}, message: {source: {kind: 'user'}}})
   await send({action: 'view', path: 'book.pdf', page: 3, total: 5, version: 'v1', visible: false, viewRevision: 5, selection: {page: 3, kind: 'area'}})
-  assert.deepEqual(JSON.parse(host.contextText(session).split('\n')[1]), {path: 'book.pdf', page: 2})
+  assert.deepEqual(JSON.parse(host.contextText(session).replace(/^Current PDF at user message: /, '')), {path: 'book.pdf', page: 2})
   assert.equal(host.contextText({id: 'other'}), '')
   host.emit('agent/inbox/claimed', {agent: {session}, message: {source: {kind: 'user'}}})
   assert.equal(host.contextText(session), '')
