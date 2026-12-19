@@ -79,3 +79,13 @@ test('readPDF rejects non-PDF bytes and files that change while reading',async()
 })
 
 test('missing file returns clear error',async()=>{const ctx={workspaceFiles:{scopeOf:async()=>({workspaceRoot:'/work'})},fs:pdfFixture({})};await assert.rejects(readPDF(ctx,'s','missing.pdf'),/找不到 PDF/)});
+
+test('readPDF requires a workspace file and accepts the exact 64 MiB limit',async()=>{
+ const fs=pdfFixture({'/work/folder.pdf':{type:'directory',bytes:Buffer.from('%PDF-1.7\n')},'/work/limit.pdf':{bytes:Buffer.from('%PDF-1.7\n'),size:64*1024*1024}})
+ const ctx={workspaceFiles:{scopeOf:async()=>({workspaceRoot:'/work'})},fs}
+ await assert.rejects(readPDF(ctx,'s','folder.pdf'),/PDF/)
+ const limited=await readPDF(ctx,'s','limit.pdf')
+ assert.equal(Buffer.from(limited.data,'base64').toString(),'%PDF-1.7\n')
+ const noScope={workspaceFiles:{scopeOf:async()=>null},fs}
+ await assert.rejects(readPDF(noScope,'s','limit.pdf'),/PDF/)
+})

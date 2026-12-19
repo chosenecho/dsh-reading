@@ -21,6 +21,19 @@ export async function readPageText(doc,page,limit=MAX_PAGE_TEXT) {
  return {text,truncated};
 }
 
+function resolveTarget(args,base,total) {
+ if(args.page!==undefined&&args.relative!==undefined)throw Error('page 和 relative 不能同时指定。');
+ if(args.page!==undefined){
+  if(!Number.isInteger(args.page))throw Error('请指定有效的文件页序。');
+  return args.page;
+ }
+ if(args.relative!==undefined){
+  if(!Number.isInteger(args.relative))throw Error('relative 必须是整数。');
+  return Math.min(total,Math.max(1,base+args.relative));
+ }
+ return base;
+}
+
 // The UI and the tool bridge share this per-session model. Async work owns an epoch.
 export function createReaderModel({call,load}) {
  let s={path:'',page:1,total:0,version:'',visible:false,loading:false,status:'',zoom:1,fit:'width',viewRevision:0,outline:[],pageLabels:[],bookmarks:[],syncStatus:'idle',syncError:'',panel:null,locationNotice:'',focusId:0};
@@ -41,6 +54,7 @@ export function createReaderModel({call,load}) {
   const result=syncTail.then(async()=>{
    if(revision!==syncRevision)return {superseded:true};
    try{await call('view',view)}catch(e){
+    if(revision!==syncRevision)return {superseded:true};
     const message='宿主视图同步失败（'+(e?.message||e)+'）';
     if(revision===syncRevision){lastSyncError=message;set({syncStatus:'error',syncError:message,status:message})}
     throw Error(message);
@@ -143,18 +157,13 @@ export function createReaderModel({call,load}) {
 
   if(a.action==='pages'){
    if(!s.visible||!doc)throw Error('请先打开 PDF。');
+   if(a.path&&a.path!==s.path)throw stale();
    if(turn.path&&turn.path!==s.path)throw stale();
    if(turn.version&&s.version&&turn.version!==s.version)throw stale();
-   if(a.page!==undefined&&a.relative!==undefined)throw Error('page 和 relative 不能同时指定。');
    const base=turn.path===s.path&&Number.isInteger(turn.page)&&turn.page>=1?turn.page:s.page;
-   const relative=a.relative!==undefined;
-   let target;
-   if(a.page!==undefined){if(!Number.isInteger(a.page))throw Error('请指定有效的文件页序。');target=a.page}
-   else if(relative){if(!Number.isInteger(a.relative))throw Error('relative 必须是整数。');target=base+a.relative}
-   else target=base;
+   const target=resolveTarget(a,base,s.total);
    if(!Number.isInteger(target))throw Error('请指定有效的文件页序。');
-   if(target<1)throw Error(relative?'前面没有更多页了。':'这一页不存在。');
-   if(target>s.total)throw Error(relative?'后面没有更多页了。':'这一页不存在。');
+   if(target<1||target>s.total)throw Error('这一页不存在。');
    check();
    const path=s.path,source=doc;
    const {text,truncated}=await readPageText(source,target);
@@ -168,15 +177,10 @@ export function createReaderModel({call,load}) {
    if(turn.path&&turn.path!==s.path)throw stale();
    if(turn.version&&s.version&&turn.version!==s.version)throw stale();
    if(a.page===undefined&&a.relative===undefined)throw Error('请指定要前往的文件页序。');
-   if(a.page!==undefined&&a.relative!==undefined)throw Error('page 和 relative 不能同时指定。');
    const base=turn.path===s.path&&Number.isInteger(turn.page)&&turn.page>=1?turn.page:s.page;
-   const relative=a.relative!==undefined;
-   let target;
-   if(a.page!==undefined){if(!Number.isInteger(a.page))throw Error('请指定有效的文件页序。');target=a.page}
-   else{if(!Number.isInteger(a.relative))throw Error('relative 必须是整数。');target=base+a.relative}
+   const target=resolveTarget(a,base,s.total);
    if(!Number.isInteger(target))throw Error('请指定有效的文件页序。');
-   if(target<1)throw Error(relative?'前面没有更多页了。':'这一页不存在。');
-   if(target>s.total)throw Error(relative?'后面没有更多页了。':'这一页不存在。');
+   if(target<1||target>s.total)throw Error('这一页不存在。');
    check();
    await locate(target,{notice:'AI 已定位到第 '+target+' 页'});
    check();
