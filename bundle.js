@@ -25865,6 +25865,7 @@
         try {
           await call("view", view);
         } catch (e) {
+          if (revision !== syncRevision) return { superseded: true };
           const message = "\u5BBF\u4E3B\u89C6\u56FE\u540C\u6B65\u5931\u8D25\uFF08" + (e?.message || e) + "\uFF09";
           if (revision === syncRevision) {
             lastSyncError = message;
@@ -25980,6 +25981,7 @@
       const check = () => current(began, isCurrent);
       if (a.action === "pages") {
         if (!s.visible || !doc) throw Error("\u8BF7\u5148\u6253\u5F00 PDF\u3002");
+        if (a.path && a.path !== s.path) throw stale();
         if (turn.path && turn.path !== s.path) throw stale();
         if (turn.version && s.version && turn.version !== s.version) throw stale();
         if (a.page !== void 0 && a.relative !== void 0) throw Error("page \u548C relative \u4E0D\u80FD\u540C\u65F6\u6307\u5B9A\u3002");

@@ -59,7 +59,7 @@ dsh plugin --profile web add github:ChosenEcho/read-together
 
 ## 兼容性与限制
 
-仅支持 PDF，不支持 EPUB、网页、密码 PDF、OCR、读图识别、书内搜索、批注或 PDF 导出；不跨设备同步位置。模型辅助阅读使用当前 Harness 会话，阅读面板需保持在线。运行环境见 [package.json](package.json) 的 `engines`（Node.js ≥24，Harness ≥0.3.0-rc.3）。当前测试覆盖 Node 单元测试、宿主 HTTP 契约和 try-together L3 剧本场景；Desktop、真实模型体验需另行验证。
+仅支持 PDF，不支持 EPUB、网页、密码 PDF、OCR、读图识别、书内搜索、批注或 PDF 导出；不跨设备同步位置。模型辅助阅读使用当前 Harness 会话，阅读面板需保持在线。运行环境见 [package.json](package.json) 的 `engines`（Node.js ≥24，Harness ≥0.3.0-rc.3）。本轮测试审计实跑的是 Node 单元测试与宿主 HTTP 契约测试（`npm test`，8 个文件 69 项）；try-together L3 剧本场景（P01–P03）是审计前已有的历史记录，本轮审计及 `index.mjs`／`navigation.mjs`／`bookmarks.mjs` 修改后未重跑 L2/L3，因此不能作为当前代码的通过证据。Desktop、真实模型体验需另行验证。
 
 ## 开发与测试
 
@@ -71,7 +71,7 @@ npm run build
 npm test
 ```
 
-`npm run build` 用 esbuild 从 `client.js` 重建 `bundle.js`，并从 `pdfjs-dist` 复制 `pdf.worker.mjs` 和 `PDFJS-LICENSE`；修改客户端或升级 PDF.js 后请提交更新后的这三个文件。`npm test` 运行 `node --test *.test.mjs`，当前 6 个测试文件共 31 项。运行时依赖只有 `pdfjs-dist`；结构、接口和维护约束见[开发方案](docs/development-plan.md)。
+`npm run build` 用 esbuild 从 `client.js` 重建 `bundle.js`，并从 `pdfjs-dist` 复制 `pdf.worker.mjs` 和 `PDFJS-LICENSE`；修改客户端或升级 PDF.js 后请提交更新后的这三个文件。`npm test` 运行 `node --test *.test.mjs`，当前 8 个测试文件共 69 项。运行时依赖只有 `pdfjs-dist`；结构、接口和维护约束见[开发方案](docs/development-plan.md)。
 
 ## 一起试试插件矩阵
 

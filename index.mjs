@@ -56,8 +56,9 @@ export function apply(ctx) {
     if(req.method!=='POST'||req.headers['x-ka-reading']!=='1'||(req.headers['sec-fetch-site']!==undefined && req.headers['sec-fetch-site']!=='same-origin')||(req.headers.origin!==undefined && !['http://','https://'].some(s=>req.headers.origin===s+req.headers.host))) return res.writeHead(403).end()
     const send=v=>res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(v))
     try {
-      let body='';for await(const chunk of req){body+=chunk;if(body.length>14000000)return res.writeHead(413).end()}
-      const data=JSON.parse(body),sid=data.sessionId
+      const chunks=[];let size=0
+      for await(const chunk of req){const buf=Buffer.isBuffer(chunk)?chunk:Buffer.from(chunk);size+=buf.length;if(size>14000000)return res.writeHead(413).end();chunks.push(buf)}
+      const data=JSON.parse(Buffer.concat(chunks,size).toString('utf8')),sid=data.sessionId
       const scope=await ctx.workspaceFiles.scopeOf(sid)
       if(!scope) return send({error:'工作区不可用'})
       if(data.action==='list'){
@@ -69,6 +70,7 @@ export function apply(ctx) {
         views.set(sid,{path:typeof data.path==='string'?data.path:'',page:Number.isInteger(data.page)?data.page:1,total:Number.isInteger(data.total)?data.total:undefined,version:data.version,visible:!!data.visible,viewRevision:data.viewRevision})
         return send({ok:true})
       }
+      if(data.action==='active')return send({active:!!pending.get(sid)&&pending.get(sid).id===data.jobId})
       if(data.jobId&&pending.get(sid)?.id!==data.jobId)return send({error:'操作已过期'})
       if(data.action==='bookmark') return send(await bookmarkAction(ctx,sid,data.args,data.view??views.get(sid)??{}))
       const job=pending.get(sid)
@@ -87,7 +89,6 @@ export function apply(ctx) {
         }
         return send({ok:true})
       }
-      if(data.action==='active')return send({active:!!job&&job.id===data.jobId})
       if(data.action==='load'){
         const source=await readPDF(ctx,sid,data.path)
         const root=await ctx.fs.resolve(scope.workspaceRoot),file=await ctx.fs.resolve(data.path,{cwd:scope.workspaceRoot})

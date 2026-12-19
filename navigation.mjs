@@ -41,6 +41,7 @@ export function createReaderModel({call,load}) {
   const result=syncTail.then(async()=>{
    if(revision!==syncRevision)return {superseded:true};
    try{await call('view',view)}catch(e){
+    if(revision!==syncRevision)return {superseded:true};
     const message='宿主视图同步失败（'+(e?.message||e)+'）';
     if(revision===syncRevision){lastSyncError=message;set({syncStatus:'error',syncError:message,status:message})}
     throw Error(message);
@@ -143,6 +144,7 @@ export function createReaderModel({call,load}) {
 
   if(a.action==='pages'){
    if(!s.visible||!doc)throw Error('请先打开 PDF。');
+   if(a.path&&a.path!==s.path)throw stale();
    if(turn.path&&turn.path!==s.path)throw stale();
    if(turn.version&&s.version&&turn.version!==s.version)throw stale();
    if(a.page!==undefined&&a.relative!==undefined)throw Error('page 和 relative 不能同时指定。');
