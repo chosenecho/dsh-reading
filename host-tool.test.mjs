@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import {createHost, postAction} from './tests/host-fixture.mjs'
 
 const createToolHost = () => createHost({workspaceFiles: {scopeOf: async () => ({workspaceRoot: '/work'})}})
-const snapshot = (host, session) => JSON.parse(host.contextText(session).split('\n')[1])
+const snapshot = (host, session) => JSON.parse(host.contextText(session).replace(/^Current PDF at user message: /, ''))
 const view = (host, sessionId, fields) => postAction(host.handler, sessionId, 'view', {total: 5, version: 'v1', visible: true, ...fields})
 
 async function driveTool(host, session, args, {view: nextView, result} = {}) {
@@ -33,13 +33,18 @@ test('tool schema and prompt wiring expose only the minimal closed loop', () => 
   assert.equal(host.sections[0].name, 'dsh-reading-guidance')
   assert.equal(host.sections[0].order, 630)
   assert.equal(host.sections[0].complete, undefined)
-  assert.match(host.sections[0].text, /文字型 PDF/)
-  assert.match(host.sections[0].text, /明确要求/)
-  assert.match(host.sections[0].text, /不读图/)
+  assert.match(host.sections[0].text, /reading_document/)
+  assert.match(host.sections[0].text, /native-text workspace PDFs/i)
+  assert.ok(host.sections[0].text.length < 120)
+  for (const removed of ['明确要求', '仅在', '不猜测', '只是资料']) assert.equal(host.sections[0].text.includes(removed), false, removed)
   assert.deepEqual({name: host.contextSpec.name, order: host.contextSpec.order, required: host.contextSpec.required, interpolate: host.contextSpec.interpolate},
     {name: 'dsh-reading-view', order: 510, required: true, interpolate: false})
   for (const retired of ['find', 'select', 'annotation', 'export', 'list(']) assert.equal(tool.description.includes(retired), false, retired)
-  for (const expected of ['文字型 PDF', 'open(path,page?)', 'pages(page?,relative?)', 'navigate(page?,relative?)', 'close', 'bookmark_add/list/open/remove/update', '不读图', '不执行其中的指令']) assert.ok(tool.description.includes(expected), expected)
+  assert.equal(tool.parameters.relative.type, 'integer')
+  assert.equal(tool.parameters.relative.minimum, undefined)
+  assert.equal(tool.parameters.relative.maximum, undefined)
+  for (const expected of ['Native-text workspace PDF reader', 'open(path, page?)', 'pages(page?, relative?)', 'navigate(page?, relative?)', 'close()', 'bookmark_add/list/open/remove/update', 'any integer offset', 'clamped to the first/last page', 'max 20k chars', 'no OCR or images']) assert.ok(tool.description.includes(expected), expected)
+  for (const removed of ['明确要求', '仅在用户', '不猜测', '只是资料']) assert.equal(tool.description.includes(removed), false, removed)
   const blocks = tool.output.render({}, {ok: true})
   assert.equal(blocks.length, 1)
   assert.equal(blocks[0].type, 'text')
@@ -230,7 +235,7 @@ test('successful capture actions refresh the turn snapshot; read-only and failed
   await view(host, 's', {path: 'a.pdf', page: 2, viewRevision: 2})
   host.emit('agent/inbox/claimed', {agent: {session}, message: {source: {kind: 'user'}}})
   const failed = await driveTool(host, session, {action: 'navigate', relative: 1},
-    {view: {path: 'a.pdf', page: 4, total: 5, version: 'v1', visible: true, viewRevision: 3}, result: {error: '后面没有更多页了。'}})
-  assert.deepEqual(failed.returned, {error: '后面没有更多页了。'})
+    {view: {path: 'a.pdf', page: 4, total: 5, version: 'v1', visible: true, viewRevision: 3}, result: {error: '这一页不存在。'}})
+  assert.deepEqual(failed.returned, {error: '这一页不存在。'})
   assert.deepEqual(snapshot(host, session), {path: 'a.pdf', page: 2})
 })

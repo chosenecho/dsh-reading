@@ -25836,6 +25836,18 @@
     if (!text) throw Error("\u5F53\u524D\u7248\u672C\u53EA\u652F\u6301\u6587\u5B57\u578B PDF\uFF0C\u8FD9\u4E00\u9875\u6CA1\u6709\u53EF\u63D0\u53D6\u7684\u6587\u5B57\u3002");
     return { text, truncated };
   }
+  function resolveTarget(args, base, total) {
+    if (args.page !== void 0 && args.relative !== void 0) throw Error("page \u548C relative \u4E0D\u80FD\u540C\u65F6\u6307\u5B9A\u3002");
+    if (args.page !== void 0) {
+      if (!Number.isInteger(args.page)) throw Error("\u8BF7\u6307\u5B9A\u6709\u6548\u7684\u6587\u4EF6\u9875\u5E8F\u3002");
+      return args.page;
+    }
+    if (args.relative !== void 0) {
+      if (!Number.isInteger(args.relative)) throw Error("relative \u5FC5\u987B\u662F\u6574\u6570\u3002");
+      return Math.min(total, Math.max(1, base + args.relative));
+    }
+    return base;
+  }
   function createReaderModel({ call, load }) {
     let s = { path: "", page: 1, total: 0, version: "", visible: false, loading: false, status: "", zoom: 1, fit: "width", viewRevision: 0, outline: [], pageLabels: [], bookmarks: [], syncStatus: "idle", syncError: "", panel: null, locationNotice: "", focusId: 0 };
     let doc, epoch = 0, position = 0, syncRevision = 0, syncTail = Promise.resolve(), lastSyncError = "";
@@ -25984,20 +25996,10 @@
         if (a.path && a.path !== s.path) throw stale();
         if (turn.path && turn.path !== s.path) throw stale();
         if (turn.version && s.version && turn.version !== s.version) throw stale();
-        if (a.page !== void 0 && a.relative !== void 0) throw Error("page \u548C relative \u4E0D\u80FD\u540C\u65F6\u6307\u5B9A\u3002");
         const base = turn.path === s.path && Number.isInteger(turn.page) && turn.page >= 1 ? turn.page : s.page;
-        const relative = a.relative !== void 0;
-        let target;
-        if (a.page !== void 0) {
-          if (!Number.isInteger(a.page)) throw Error("\u8BF7\u6307\u5B9A\u6709\u6548\u7684\u6587\u4EF6\u9875\u5E8F\u3002");
-          target = a.page;
-        } else if (relative) {
-          if (!Number.isInteger(a.relative)) throw Error("relative \u5FC5\u987B\u662F\u6574\u6570\u3002");
-          target = base + a.relative;
-        } else target = base;
+        const target = resolveTarget(a, base, s.total);
         if (!Number.isInteger(target)) throw Error("\u8BF7\u6307\u5B9A\u6709\u6548\u7684\u6587\u4EF6\u9875\u5E8F\u3002");
-        if (target < 1) throw Error(relative ? "\u524D\u9762\u6CA1\u6709\u66F4\u591A\u9875\u4E86\u3002" : "\u8FD9\u4E00\u9875\u4E0D\u5B58\u5728\u3002");
-        if (target > s.total) throw Error(relative ? "\u540E\u9762\u6CA1\u6709\u66F4\u591A\u9875\u4E86\u3002" : "\u8FD9\u4E00\u9875\u4E0D\u5B58\u5728\u3002");
+        if (target < 1 || target > s.total) throw Error("\u8FD9\u4E00\u9875\u4E0D\u5B58\u5728\u3002");
         check();
         const path = s.path, source = doc;
         const { text, truncated } = await readPageText(source, target);
@@ -26010,20 +26012,10 @@
         if (turn.path && turn.path !== s.path) throw stale();
         if (turn.version && s.version && turn.version !== s.version) throw stale();
         if (a.page === void 0 && a.relative === void 0) throw Error("\u8BF7\u6307\u5B9A\u8981\u524D\u5F80\u7684\u6587\u4EF6\u9875\u5E8F\u3002");
-        if (a.page !== void 0 && a.relative !== void 0) throw Error("page \u548C relative \u4E0D\u80FD\u540C\u65F6\u6307\u5B9A\u3002");
         const base = turn.path === s.path && Number.isInteger(turn.page) && turn.page >= 1 ? turn.page : s.page;
-        const relative = a.relative !== void 0;
-        let target;
-        if (a.page !== void 0) {
-          if (!Number.isInteger(a.page)) throw Error("\u8BF7\u6307\u5B9A\u6709\u6548\u7684\u6587\u4EF6\u9875\u5E8F\u3002");
-          target = a.page;
-        } else {
-          if (!Number.isInteger(a.relative)) throw Error("relative \u5FC5\u987B\u662F\u6574\u6570\u3002");
-          target = base + a.relative;
-        }
+        const target = resolveTarget(a, base, s.total);
         if (!Number.isInteger(target)) throw Error("\u8BF7\u6307\u5B9A\u6709\u6548\u7684\u6587\u4EF6\u9875\u5E8F\u3002");
-        if (target < 1) throw Error(relative ? "\u524D\u9762\u6CA1\u6709\u66F4\u591A\u9875\u4E86\u3002" : "\u8FD9\u4E00\u9875\u4E0D\u5B58\u5728\u3002");
-        if (target > s.total) throw Error(relative ? "\u540E\u9762\u6CA1\u6709\u66F4\u591A\u9875\u4E86\u3002" : "\u8FD9\u4E00\u9875\u4E0D\u5B58\u5728\u3002");
+        if (target < 1 || target > s.total) throw Error("\u8FD9\u4E00\u9875\u4E0D\u5B58\u5728\u3002");
         check();
         await locate(target, { notice: "AI \u5DF2\u5B9A\u4F4D\u5230\u7B2C " + target + " \u9875" });
         check();

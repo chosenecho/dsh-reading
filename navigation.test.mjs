@@ -66,7 +66,7 @@ test('open: explicit page, same-path reopen keeps the current page, failures kee
   for (const view of views(calls)) assert.deepEqual(Object.keys(view).sort(), VIEW_KEYS)
 })
 
-test('pages reads the page the user was on when speaking, resolves relative from it, and never moves the view', async () => {
+test('pages reads the message-time page, resolves relative offsets with clamping, and never moves the view', async () => {
   const {m, calls} = setup()
   await m.open('a.pdf'); await m.locate(2)
   const turn = m.snapshot()
@@ -80,12 +80,15 @@ test('pages reads the page the user was on when speaking, resolves relative from
   assert.equal(views(calls).length, syncs)
   assert.equal((await m.run({action: 'pages', relative: 1}, turn)).page, 3)
   assert.equal((await m.run({action: 'pages', relative: -1}, turn)).page, 1)
+  assert.equal((await m.run({action: 'pages', relative: 0}, turn)).page, 2)
+  assert.equal((await m.run({action: 'pages', relative: 100}, turn)).page, 5)
+  assert.equal((await m.run({action: 'pages', relative: -100}, turn)).page, 1)
+  assert.equal((await m.run({action: 'pages', relative: Number.MAX_SAFE_INTEGER}, turn)).page, 5)
+  assert.equal((await m.run({action: 'pages', relative: -Number.MAX_SAFE_INTEGER}, turn)).page, 1)
   assert.equal((await m.run({action: 'pages', page: 4}, turn)).page, 4)
   assert.equal((await m.run({action: 'pages', path: 'a.pdf', page: 1}, turn)).page, 1)
   assert.equal(m.snapshot().page, 3)
   await assert.rejects(m.run({action: 'pages', page: 2, relative: 1}, turn), /不能同时/)
-  await assert.rejects(m.run({action: 'pages', relative: -5}, turn), e => { assert.match(e.message, /前面没有更多页/); assert.doesNotMatch(e.message, /5/); return true })
-  await assert.rejects(m.run({action: 'pages', relative: 10}, turn), e => { assert.match(e.message, /后面没有更多页/); assert.doesNotMatch(e.message, /5/); return true })
   await assert.rejects(m.run({action: 'pages', page: 99}, turn), e => { assert.match(e.message, /这一页不存在/); assert.doesNotMatch(e.message, /5/); return true })
   assert.equal(m.snapshot().page, 3)
 })
@@ -115,20 +118,20 @@ test('pages and navigate reject stale turn paths/versions and invalid page argum
   }
   for (const [args, pattern] of [
     [{page: 0}, /这一页不存在/], [{page: 6}, /这一页不存在/], [{page: 1.5}, /有效的文件页序/],
-    [{relative: 0.5}, /relative 必须是整数/], [{relative: -2}, /前面没有更多页/], [{relative: 10}, /后面没有更多页/],
+    [{relative: 0.5}, /relative 必须是整数/],
   ]) {
     await assert.rejects(m.run({action: 'pages', ...args}, good), pattern, JSON.stringify(args))
   }
   for (const [args, pattern] of [
     [{}, /请指定/], [{page: 1, relative: 1}, /不能同时/], [{page: 1.5}, /有效的文件页序/],
-    [{relative: 0.5}, /relative 必须是整数/], [{relative: -2}, /前面没有更多页/],
+    [{relative: 0.5}, /relative 必须是整数/],
     [{page: 0}, /这一页不存在/], [{page: 6}, /这一页不存在/],
   ]) {
     await assert.rejects(m.run({action: 'navigate', ...args}, good), pattern, JSON.stringify(args))
   }
   assert.equal(m.snapshot().page, 2)
   await m.locate(5)
-  await assert.rejects(m.run({action: 'navigate', relative: 1}, m.snapshot()), /后面没有更多页/)
+  assert.equal((await m.run({action: 'navigate', relative: 1}, m.snapshot())).page, 5)
   assert.equal(m.snapshot().page, 5)
 })
 
@@ -171,15 +174,21 @@ test('retired and unknown actions are rejected without touching the view', async
   assert.equal(views(calls).length, syncs)
 })
 
-test('navigate moves and syncs the view; out-of-range and omitted targets keep the page', async () => {
+test('navigate moves and syncs the view; relative offsets clamp at both ends; omitted targets are rejected', async () => {
   const {m, calls} = setup()
   await m.open('a.pdf')
   const moved = await m.run({action: 'navigate', relative: 1}, m.snapshot())
   assert.deepEqual(moved, {path: 'a.pdf', page: 2})
   assert.equal(m.snapshot().page, 2)
   assert.deepEqual(views(calls).at(-1), {path: 'a.pdf', page: 2, total: 5, version: 'a.pdfv', visible: true, viewRevision: m.snapshot().viewRevision})
-  await assert.rejects(m.run({action: 'navigate', relative: 10}, m.snapshot()), e => { assert.match(e.message, /后面没有更多页/); assert.doesNotMatch(e.message, /5/); return true })
-  assert.equal(m.snapshot().page, 2)
+  assert.deepEqual(await m.run({action: 'navigate', relative: 10}, m.snapshot()), {path: 'a.pdf', page: 5})
+  assert.equal(m.snapshot().page, 5)
+  assert.deepEqual(await m.run({action: 'navigate', relative: -100}, m.snapshot()), {path: 'a.pdf', page: 1})
+  assert.equal(m.snapshot().page, 1)
+  assert.deepEqual(await m.run({action: 'navigate', relative: Number.MAX_SAFE_INTEGER}, m.snapshot()), {path: 'a.pdf', page: 5})
+  assert.equal(m.snapshot().page, 5)
+  assert.deepEqual(await m.run({action: 'navigate', relative: -Number.MAX_SAFE_INTEGER}, m.snapshot()), {path: 'a.pdf', page: 1})
+  assert.equal(m.snapshot().page, 1)
   await assert.rejects(m.run({action: 'navigate'}, m.snapshot()), /请指定/)
 })
 
